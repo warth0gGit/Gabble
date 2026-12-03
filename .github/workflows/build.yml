@@ -70,7 +70,56 @@ jobs:
           grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
           BUILD=$(grep -E 'CURRENT_PROJECT_VERSION:' project.yml | head -1 | grep -oE '[0-9]+')
           echo "BUILD_NUMBER=$BUILD" >> "$GITHUB_ENV"
-          ditto -c -k --keepParent build/Build/Products/Release/Warble.app "Warble$BUILD.zip"
+
+      # Signs every build with the same certificate (the WARBLE_SIGNING_P12
+      # secret), so macOS sees each new build as the same app and keeps its
+      # permissions (Accessibility, call audio). Without the secret the build
+      # stays ad-hoc signed, as before, and permissions must be given again.
+      - name: Sign with Warble's own certificate
+        env:
+          SIGNING_P12: ${{ secrets.WARBLE_SIGNING_P12 }}
+        run: |
+          APP=build/Build/Products/Release/Warble.app
+          if [ -z "$SIGNING_P12" ]; then
+            echo "::warning::No WARBLE_SIGNING_P12 secret: the app stays ad-hoc signed"
+            echo "SIGNED_WITH=ad-hoc (permissions must be given again)" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          # Any problem here leaves the ad-hoc build in place rather than failing it.
+          set +e
+          KC="$RUNNER_TEMP/warble-signing.keychain-db"
+          security create-keychain -p ci "$KC"
+          security set-keychain-settings "$KC"
+          security unlock-keychain -p ci "$KC"
+          printf '%s' "$SIGNING_P12" | base64 --decode > "$RUNNER_TEMP/warble.p12"
+          security import "$RUNNER_TEMP/warble.p12" -k "$KC" -P warble -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/warble.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k ci "$KC" > /dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          HASH=$(security find-certificate -c "Warble Signing" -Z "$KC" | awk '/SHA-1 hash/ {print $NF}')
+          echo "Signing with certificate $HASH"
+          # Signed by a certificate with no Apple team, so the app is allowed
+          # to load its own frameworks signed the same way.
+          cp Warble/Warble.entitlements "$RUNNER_TEMP/signing.entitlements"
+          /usr/libexec/PlistBuddy -c "Add :com.apple.security.cs.disable-library-validation bool true" "$RUNNER_TEMP/signing.entitlements"
+          # Signed as a copy: if anything goes wrong, the ad-hoc build ships as before.
+          rm -rf "$RUNNER_TEMP/Warble.app"
+          ditto "$APP" "$RUNNER_TEMP/Warble.app"
+          if codesign --force --deep --sign "$HASH" --keychain "$KC" --options runtime \
+               --entitlements "$RUNNER_TEMP/signing.entitlements" --timestamp=none "$RUNNER_TEMP/Warble.app" \
+             && codesign --verify --deep --strict --verbose=2 "$RUNNER_TEMP/Warble.app"; then
+            codesign -d -r- "$RUNNER_TEMP/Warble.app"
+            rm -rf "$APP"
+            ditto "$RUNNER_TEMP/Warble.app" "$APP"
+            echo "SIGNED_WITH=Warble Signing certificate ($HASH)" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Signing with the Warble certificate failed: the app stays ad-hoc signed"
+            echo "SIGNED_WITH=ad-hoc (signing with the certificate failed)" >> "$GITHUB_ENV"
+          fi
+
+      - name: Zip the app
+        run: |
+          ditto -c -k --keepParent build/Build/Products/Release/Warble.app "Warble${BUILD_NUMBER}.zip"
 
       - name: Upload build log on failure
         if: failure()
@@ -95,4 +144,4 @@ jobs:
             --prerelease \
             --target "$GITHUB_SHA" \
             --title "Warble build ${BUILD_NUMBER}" \
-            --notes "Build ${BUILD_NUMBER}, made automatically from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}. Download Warble${BUILD_NUMBER}.zip, unzip it and drag Warble into Applications. See the README for first-launch steps."
+            --notes "Build ${BUILD_NUMBER}, made automatically from ${GITHUB_REF_NAME} at ${GITHUB_SHA::7}. Signed with: ${SIGNED_WITH:-ad-hoc}. Download Warble${BUILD_NUMBER}.zip, unzip it and drag Warble into Applications. See the README for first-launch steps."
