@@ -610,6 +610,39 @@ enum EngineClock {
     }
 }
 
+/// Lets one piece of voice-engine work (FluidAudio's Core ML models) run at
+/// a time across the whole app. Warble crashed on 3 December (build 46,
+/// "memory corruption of free block" inside Core ML, while the live voice
+/// engine was building a GPU runtime for its model): with back-to-back
+/// calls, the last call's engine (finishing its last chunks, or going over
+/// the whole recording after the call) and the new call's engine ran the
+/// same models at once on different threads. Each call had its own engine
+/// and queue, so nothing kept them apart.
+enum VoiceEngineGate {
+    private static let semaphore = DispatchSemaphore(value: 1)
+    /// Waiting happens here, never on Swift's shared threads.
+    private static let waiting = DispatchQueue(label: "warble.voice-engine-gate")
+
+    /// Runs `work` once nothing else is using the voice engine. For dispatch queues.
+    static func run<T>(_ work: () throws -> T) rethrows -> T {
+        semaphore.wait()
+        defer { semaphore.signal() }
+        return try work()
+    }
+
+    /// Waits until nothing else is using the voice engine; call `release()` after.
+    static func acquire() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            waiting.async {
+                semaphore.wait()
+                continuation.resume()
+            }
+        }
+    }
+
+    static func release() { semaphore.signal() }
+}
+
 /// Works out who is speaking in the other side of a call using FluidAudio's
 /// on-device speaker models (pyannote segmentation + WeSpeaker voice embeddings).
 /// Audio is processed in chunks while the call goes on, so new voices are
@@ -676,7 +709,13 @@ final class SpeakerIdentifier: @unchecked Sendable {
     /// inside the voice engine soaked up every similar voice on the call.
     func prepare() async throws {
         do {
-            let models = try await DiarizerModels.downloadIfNeeded()
+            // Loading the models goes through the gate too: Core ML may share
+            // what it compiled with an engine already running.
+            await VoiceEngineGate.acquire()
+            let loaded: Result<DiarizerModels, Error>
+            do { loaded = .success(try await DiarizerModels.downloadIfNeeded()) } catch { loaded = .failure(error) }
+            VoiceEngineGate.release()
+            let models = try loaded.get()
             // The engine's chunk length must match what Warble sends (see chunkSeconds).
             let diarizer = DiarizerManager(config: DiarizerConfig(chunkDuration: Float(LiveChunks.seconds)))
             diarizer.initialize(models: models)
@@ -786,7 +825,8 @@ final class SpeakerIdentifier: @unchecked Sendable {
         let onSegments = self.onSegments
         queue.async {
             guard real > 0, !chunk.isEmpty else { return }
-            guard let result = try? diarizer.performCompleteDiarization(chunk, atTime: offset) else { return }
+            guard let result = try? VoiceEngineGate.run({ try diarizer.performCompleteDiarization(chunk, atTime: offset) })
+            else { return }
             // Engine times -> call times: skip the repeated end-of-call filler
             // and move voices after a gap on by the gap's length.
             let segments = result.segments.flatMap { s -> [VoiceSegment] in

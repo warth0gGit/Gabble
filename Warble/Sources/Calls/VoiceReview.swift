@@ -45,6 +45,8 @@ final class OfflineVoices: @unchecked Sendable {
         if let loading { return loading }
         let task = Task.detached(priority: .utility) { () -> Loaded? in
             let manager = OfflineDiarizerManager()
+            await VoiceEngineGate.acquire()
+            defer { VoiceEngineGate.release() }
             do {
                 try await manager.prepareModels()
                 return Loaded(manager)
@@ -66,7 +68,12 @@ final class OfflineVoices: @unchecked Sendable {
             lock.unlock()
             return nil
         }
-        guard let result = await serialized({ try? await loaded.manager.process(file) }) else { return nil }
+        guard let result = await serialized({ () async -> DiarizationResult? in
+            // Never at the same time as a live call's voice engine (see VoiceEngineGate).
+            await VoiceEngineGate.acquire()
+            defer { VoiceEngineGate.release() }
+            return try? await loaded.manager.process(file)
+        }) else { return nil }
         let segments = result.segments.map {
             VoiceSegment(speakerID: $0.speakerId, start: Double($0.startTimeSeconds), end: Double($0.endTimeSeconds))
         }
