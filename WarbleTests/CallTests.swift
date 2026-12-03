@@ -123,7 +123,7 @@ final class LiveSpeakerTests: XCTestCase {
     }
 
     func testLatestVoiceLightsUpAndShortBlipsAreHidden() {
-        let voices = [voice("S1", 0, 5), voice("S2", 5, 8), voice("S3", 8, 8.5), voice("S1", 9, 12)]
+        let voices = [voice("S1", 0, 7), voice("S2", 7, 14), voice("S3", 14, 14.5), voice("S1", 15, 18)]
         let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
                                                voices: voices, asking: nil, name: { $0 == "S1" ? "Sarah" : "Speaker 2" })
         XCTAssertEqual(list.map(\.name), ["You", "Sarah", "Speaker 2"])
@@ -131,12 +131,23 @@ final class LiveSpeakerTests: XCTestCase {
     }
 
     func testOnePersonSplitInTwoShowsOneChip() {
-        let voices = [voice("S1", 0, 5), voice("S2", 5, 8), voice("S3", 8, 12)]
+        let voices = [voice("S1", 0, 7), voice("S2", 7, 14), voice("S3", 14, 21)]
         let names = ["S1": "Alex Wylie", "S2": "Emily Stone", "S3": "Alex Wylie"]
         let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
                                                voices: voices, asking: nil, name: { names[$0]! })
         XCTAssertEqual(list.map(\.name), ["You", "Alex", "Emily"])
         XCTAssertEqual(list.map(\.isSpeaking), [false, true, false])
+    }
+
+    /// Jonny, 3 December: "a bunch of new speakers" mid-call. Someone who
+    /// has said only a few seconds isn't shown, and while they talk nobody
+    /// else lights up in their place.
+    func testSomeoneBarelyHeardIsNotShownAndLightsNobody() {
+        let voices = [voice("S1", 0, 8), voice("S2", 9, 13)]
+        let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
+                                               voices: voices, asking: nil, name: { $0 == "S1" ? "Sarah" : "Speaker 2" })
+        XCTAssertEqual(list.map(\.name), ["You", "Sarah"])
+        XCTAssertEqual(list.map(\.isSpeaking), [false, false])
     }
 
     func testVoiceBeingAskedAboutIsNew() {
@@ -205,9 +216,49 @@ final class CallDetectorTests: XCTestCase {
         d.update(users: [teams], now: t)
         d.update(users: [teams], now: t.addingTimeInterval(9))
         d.update(users: [], now: t.addingTimeInterval(10))
-        d.update(users: [], now: t.addingTimeInterval(13))   // 4 s quiet: AirPods switching
+        d.microphonesChanged(at: t.addingTimeInterval(10.5))   // AirPods switching
+        d.update(users: [], now: t.addingTimeInterval(13))   // 4 s quiet
         d.update(users: [teams], now: t.addingTimeInterval(14))
         XCTAssertEqual(events(), ["start Microsoft Teams"])
+    }
+
+    func testAMomentWithoutTheMicIsTheSameCall() {
+        let (d, events) = detector()
+        let t = Date()
+        d.update(users: [teams], now: t)
+        d.update(users: [teams], now: t.addingTimeInterval(9))
+        d.update(users: [], now: t.addingTimeInterval(9.5))
+        d.update(users: [], now: t.addingTimeInterval(10.5))
+        d.update(users: [teams], now: t.addingTimeInterval(11))
+        XCTAssertEqual(events(), ["start Microsoft Teams"])
+    }
+
+    /// Jonny hops from one Teams call straight into the next: Teams lets go of
+    /// the microphone for only a couple of seconds, with no microphone change.
+    func testHoppingStraightIntoTheNextCallIsTwoCalls() {
+        let (d, events) = detector()
+        let t = Date()
+        d.update(users: [teams], now: t)
+        d.update(users: [teams], now: t.addingTimeInterval(60))
+        d.update(users: [], now: t.addingTimeInterval(60.5))
+        d.update(users: [], now: t.addingTimeInterval(62.5))   // 2.5 s quiet
+        d.update(users: [teams], now: t.addingTimeInterval(63))
+        XCTAssertEqual(events(), ["start Microsoft Teams", "end Microsoft Teams", "start Microsoft Teams"])
+    }
+
+    /// The next call straight after one Warble was transcribing is
+    /// transcribed too, without asking; not after you pressed Stop yourself.
+    func testHoppingToTheNextCallCarriesOn() {
+        let t = Date()
+        XCTAssertTrue(CallController.carriesOn(after: .init(at: t, byYou: false), now: t.addingTimeInterval(5)))
+        XCTAssertFalse(CallController.carriesOn(after: .init(at: t, byYou: true), now: t.addingTimeInterval(5)))
+        XCTAssertFalse(CallController.carriesOn(after: .init(at: t, byYou: false), now: t.addingTimeInterval(600)))
+        XCTAssertFalse(CallController.carriesOn(after: nil, now: t))
+    }
+
+    func testGraceIsLongOnlyRightAfterAMicrophoneChange() {
+        XCTAssertEqual(CallDetector.grace(sinceDeviceChange: 3), CallDetector.deviceChangeGrace)
+        XCTAssertEqual(CallDetector.grace(sinceDeviceChange: 60), CallDetector.quickGrace)
     }
 
     func testAnotherAppUsingTheMicDoesNotEndTheCall() {
@@ -297,7 +348,7 @@ final class ChipNameTests: XCTestCase {
     }
 
     func testABigCallShowsEveryoneSoNoOneIsHidden() {
-        let voices = (1...7).map { VoiceSegment(speakerID: "S\($0)", start: Double($0 * 10), end: Double($0 * 10 + 5)) }
+        let voices = (1...7).map { VoiceSegment(speakerID: "S\($0)", start: Double($0 * 10), end: Double($0 * 10 + 7)) }
         let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
                                                voices: voices, asking: nil, name: { "Person \($0)" })
         XCTAssertEqual(list.map(\.id), ["you", "S1", "S2", "S3", "S4", "S5", "S6", "S7"])

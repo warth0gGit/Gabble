@@ -159,6 +159,10 @@ final class StatusItemController: NSObject {
             stop.image = NSImage(systemSymbolName: "stop.circle", accessibilityDescription: nil)
             stop.target = self
             menu.addItem(stop)
+            let next = NSMenuItem(title: "Next call: save this one, keep transcribing", action: #selector(nextCall), keyEquivalent: "")
+            next.image = NSImage(systemSymbolName: "forward.end", accessibilityDescription: nil)
+            next.target = self
+            menu.addItem(next)
         } else {
             menu.addItem(.separator())
             let title = calls?.canTranscribeActiveCall == true ? "Transcribe this call" : "Start transcribing"
@@ -207,6 +211,10 @@ final class StatusItemController: NSObject {
 
     @objc private func stopCall() {
         calls?.stopRecording()
+    }
+
+    @objc private func nextCall() {
+        calls?.startNextCall()
     }
 
     @objc private func startCall() {

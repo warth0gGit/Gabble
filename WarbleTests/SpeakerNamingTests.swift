@@ -35,7 +35,7 @@ final class LiveSpeakerNamingTests: XCTestCase {
     }
 
     func testAGuessIsMarked() {
-        let voices = [voice("S1", 0, 5), voice("S2", 5, 9)]
+        let voices = [voice("S1", 0, 7), voice("S2", 7, 14)]
         let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
                                                voices: voices, asking: nil,
                                                name: { $0 == "S1" ? "Jordan Smith" : "Shadee" },
@@ -46,7 +46,7 @@ final class LiveSpeakerNamingTests: XCTestCase {
     }
 
     func testTwoDifferentVoicesWithOneNameShowAsShared() {
-        let voices = [voice("S1", 0, 5), voice("S2", 5, 9)]
+        let voices = [voice("S1", 0, 7), voice("S2", 7, 14)]
         let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
                                                voices: voices, asking: nil, name: { _ in "Jordan" },
                                                confidence: ["S1": .recognised, "S2": .recognised],

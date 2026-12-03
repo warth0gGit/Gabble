@@ -66,9 +66,10 @@ final class VoiceSplitterTests: XCTestCase {
     func testAVoiceAlreadyOnShowIsLeftAsItIs() {
         var splitter = VoiceSplitter()
         splitter.add([say(jordan, 0, 3), say(jordan, 3, 6)])
-        splitter.add([say(jordan, 7, 8, engine: "S2"), say(jordan, 8, 9, engine: "S2"), say(jordan, 9, 10, engine: "S2"),
-                      say(jordan, 10, 13, engine: "S2")])
-        XCTAssertEqual(ids(splitter), ["S1", "S1", "S2", "S2", "S2", "S2"])
+        // Six seconds of bits too short to judge: on show before its first clear stretch.
+        splitter.add((0..<6).map { say(jordan, 7 + Double($0), 8 + Double($0), engine: "S2") })
+        splitter.add([say(jordan, 13, 16, engine: "S2")])
+        XCTAssertEqual(ids(splitter), ["S1", "S1"] + Array(repeating: "S2", count: 7))
     }
 
     /// The voice log keeps what the engine called each stretch, so a replay
@@ -91,8 +92,8 @@ final class VoiceSplitterTests: XCTestCase {
     /// both, which on its own looks unclear; with the names given, both are
     /// Jordan, so it is him.
     func testSomeoneHeardAsTwoVoicesStillCountsAsOnePerson() {
-        let headset: [Float] = [0.45, 0.893, 0, 0]
-        let between: [Float] = [1.45, 0.893, 0, 0]
+        let headset: [Float] = [0.44, 0.898, 0, 0]   // 0.56 from his first voice: past `sameDistance`
+        let between: [Float] = [1.44, 0.898, 0, 0]
         func call(names: [String: String]) -> [String] {
             var splitter = VoiceSplitter()
             splitter.add([say(jordan, 0, 3), say(jordan, 3, 6), say(jordan, 6, 9)])
@@ -136,12 +137,59 @@ final class VoiceSplitterTests: XCTestCase {
         XCTAssertEqual(ids(splitter), ["S1", "S2", "S1"])
     }
 
-    /// A voice is only on show (and safe from being joined) after 3 s.
+    /// A voice is only on show (and safe from being joined) after 6 s.
     func testAShortBurstCanStillBeJoined() {
         var splitter = VoiceSplitter()
         splitter.add([say(jordan, 0, 3), say(jordan, 3, 6)])
         splitter.add([say(jordan, 7, 8, engine: "S2"), say(jordan, 8, 9, engine: "S2"), say(jordan, 9, 12, engine: "S2")])
         XCTAssertEqual(ids(splitter), ["S1", "S1", "S1", "S1", "S1"])
+    }
+
+    /// Jonny, 3 December: still "a bunch of new speakers" that weren't new.
+    /// Someone's first clear stretch came out a little off (0.6 from how
+    /// they sounded before), so the engine's new voice wasn't joined to
+    /// them straight away. Before it's on show it's looked at again with
+    /// everything it has said, which is clearly them.
+    func testANewVoiceThatWasOffAtFirstJoinsOnceItSaysMore() {
+        var splitter = VoiceSplitter()
+        splitter.add([say(jordan, 0, 3), say(jordan, 3, 6), say(aj, 6, 9, engine: "S2"), say(aj, 9, 12, engine: "S2")])
+        let off: [Float] = [0.4, 0, 0.917, 0]
+        splitter.add([say(off, 13, 15, engine: "S3")])
+        XCTAssertEqual(ids(splitter).last, "S3", "not clear yet")
+        splitter.add([say(jordan, 15, 17, engine: "S3")])
+        XCTAssertEqual(ids(splitter), ["S1", "S1", "S2", "S2", "S1", "S1"], "all of it was Jordan")
+        XCTAssertEqual(splitter.rejoined, 1)
+        // And the engine's voice is Jordan's from now on.
+        splitter.add([say(jordan, 17, 20, engine: "S3")])
+        XCTAssertEqual(ids(splitter).last, "S1")
+    }
+
+    func testAVoiceBeingAskedAboutIsNeverJoined() {
+        var splitter = VoiceSplitter()
+        splitter.keep = ["S3"]
+        splitter.add([say(jordan, 0, 3), say(jordan, 3, 6), say(aj, 6, 9, engine: "S2"), say(aj, 9, 12, engine: "S2")])
+        splitter.add([say([0.4, 0, 0.917, 0], 13, 15, engine: "S3"), say(jordan, 15, 17, engine: "S3")])
+        XCTAssertEqual(ids(splitter).suffix(2), ["S3", "S3"])
+    }
+
+    /// The engine lumped AJ, heard earlier as a voice of his own, in with
+    /// Jordan. The voice split off for him is AJ again, not a new person.
+    func testAVoiceSplitOffThatIsSomeoneHeardEarlierJoinsThem() {
+        var splitter = VoiceSplitter()
+        splitter.add([say(jordan, 0, 3), say(jordan, 3, 6), say(jordan, 6, 9)])
+        splitter.add([say(aj, 9, 12, engine: "S2"), say(aj, 12, 15, engine: "S2")])
+        splitter.add([say(aj, 16, 18), say(aj, 18, 20)])
+        XCTAssertEqual(ids(splitter), ["S1", "S1", "S1", "S2", "S2", "S2", "S2"])
+        splitter.add([say(aj, 21, 23), say(jordan, 23, 26)])
+        XCTAssertEqual(ids(splitter).suffix(2), ["S2", "S1"])
+    }
+
+    func testSomeoneNewWhoKeepsTalkingIsShown() {
+        var splitter = VoiceSplitter()
+        splitter.add([say(jordan, 0, 3), say(jordan, 3, 6)])
+        splitter.add([say([0, 0, 1, 0], 7, 10, engine: "S2"), say([0, 0, 1, 0.1], 10, 13, engine: "S2")])
+        XCTAssertEqual(ids(splitter), ["S1", "S1", "S2", "S2"])
+        XCTAssertEqual(splitter.rejoined, 0)
     }
 
     func testANewPersonStaysNew() {

@@ -163,8 +163,10 @@ final class CallController: ObservableObject {
     /// and each extra stretch of speech makes them easier to tell apart
     /// (measured: about 80% of people known at 5 s, 94% at 15 s; see docs).
     private static let recheckAfter: [TimeInterval] = [8, 12, 20, 30, 45, 60, 90]
-    /// How long someone must talk before Warble asks who they are.
-    private let askAfterSeconds: TimeInterval = 5
+    /// How long someone must talk before Warble checks and asks who they
+    /// are: once they're on show, not before (until then they may yet turn
+    /// out to be someone already on the call; see VoiceSplitter).
+    private let askAfterSeconds: TimeInterval = VoiceSplitter.onShowSeconds
 
     var isRecording: Bool {
         if case .recording = state { return true }
@@ -186,6 +188,7 @@ final class CallController: ObservableObject {
 
         detector.onCallStarted = { [weak self] call in self?.callStarted(call) }
         detector.onCallEnded = { [weak self] call in self?.callEnded(call) }
+        detector.onNote = { [weak self] text in self?.recorder?.log.note(text) }
 
         appState.$callApps
             .combineLatest(appState.$promptForCalls)
@@ -228,11 +231,11 @@ final class CallController: ObservableObject {
 
     private func callStarted(_ call: CallDetector.ActiveCall) {
         // Back-to-back calls: the last call may still be saving or waiting to be
-        // filed. Ask about the new one straight away; the last one finishes saving
-        // in the background (and stays in Unfiled if it was waiting to be filed).
+        // filed. The last one finishes saving in the background (and stays in
+        // Unfiled if it was waiting to be filed) while this one is recorded.
         if isRecording {
-            // The call being recorded has just ended in the same moment; ask
-            // about this one as soon as that recording has stopped.
+            // The call being recorded has just ended in the same moment; start
+            // on this one as soon as that recording has stopped.
             queuedCall = call
             return
         }
@@ -240,8 +243,33 @@ final class CallController: ObservableObject {
         hideTask?.cancel()
         lastError = nil
         savingCall = nil
+        // Straight on from a call Warble was transcribing (one you didn't stop
+        // yourself): you're hopping from call to call, so keep transcribing
+        // rather than ask, and nothing of the new call is missed.
+        if Self.carriesOn(after: lastCallEnded, now: Date()) {
+            lastCallEnded = nil
+            pendingCall = nil
+            Task { await startRecording(app: call.app, carriedOn: true) }
+            return
+        }
         pendingCall = call
         state = .asking(appName: call.app.name)
+    }
+
+    /// How a transcribed call last ended, for telling a hop to the next call.
+    struct CallEnding: Equatable {
+        var at: Date
+        /// You pressed Stop: a call starting after that is asked about as usual.
+        var byYou: Bool
+    }
+    private var lastCallEnded: CallEnding?
+    /// A call starting within this long of a transcribed one ending follows straight on from it.
+    nonisolated static let hopSeconds: TimeInterval = 90
+
+    /// Whether a call starting `now` carries straight on from the last one. Pure, unit tested.
+    nonisolated static func carriesOn(after ending: CallEnding?, now: Date) -> Bool {
+        guard let ending, !ending.byYou else { return false }
+        return now.timeIntervalSince(ending.at) <= hopSeconds
     }
 
     private func callEnded(_ call: CallDetector.ActiveCall) {
@@ -250,7 +278,7 @@ final class CallController: ObservableObject {
             // One you started yourself keeps going until you stop it.
             guard callApp != CallApp.manual else { return }
             recorder?.log.note("\(call.app.name) let go of the microphone (\(call.bundleID)): saving")
-            Task { await stopAndSave() }
+            Task { await stopAndSave(byYou: false) }
         case .asking:
             pendingCall = nil
             state = .idle
@@ -279,8 +307,20 @@ final class CallController: ObservableObject {
     }
 
     func stopRecording() {
-        Task { await stopAndSave() }
+        Task { await stopAndSave(byYou: true) }
     }
+
+    /// "Next call": you've moved on to another call without Warble noticing
+    /// (for example you joined the next meeting before leaving this one).
+    /// This call is saved in the background and a new one starts now.
+    func startNextCall() {
+        guard isRecording, let app = callApp else { return }
+        recorder?.log.note("Next call pressed: saving this call, starting a new one")
+        startAfterHandoff = app
+        Task { await stopAndSave(byYou: true) }
+    }
+    /// The call to start as soon as the one being stopped has let go of the card.
+    private var startAfterHandoff: CallApp?
 
     /// Starts transcribing the call app that's using the microphone now, from
     /// the menu bar, in case Warble didn't ask (for example a call that
@@ -314,7 +354,8 @@ final class CallController: ObservableObject {
         !isRecording && detector.activeCall != nil
     }
 
-    func startRecording(app: CallApp) async {
+    func startRecording(app: CallApp, carriedOn: Bool = false) async {
+        guard !isRecording else { return }
         lastError = nil
         savingCall = nil
         queuedCall = nil
@@ -377,6 +418,7 @@ final class CallController: ObservableObject {
         if let call = detector.activeCall, call.app == app {
             recorder.log.note("detected through \(call.bundleID)")
         }
+        if carriedOn { recorder.log.note("started straight after the previous call") }
         do {
             try await recorder.start(hints: lexicon.recognitionHints)
             startSpeakerMeter()
@@ -459,8 +501,9 @@ final class CallController: ObservableObject {
     }
 
     /// The speaker chips. Pure, so it can be tested.
-    /// - Voices that have spoken less than two seconds aren't shown yet (they're
-    ///   often noise), unless Warble is asking about them.
+    /// - Voices that have spoken less than `VoiceSplitter.onShowSeconds` aren't
+    ///   shown yet (they're often someone already here, heard a little off, or
+    ///   noise), unless Warble is asking about them.
     /// - Without headphones the other side's voices reach your microphone too,
     ///   so "You" only lights up over them when you're clearly louder.
     /// - Which person on the other side is talking comes from voice recognition,
@@ -486,7 +529,11 @@ final class CallController: ObservableObject {
             list.append(LiveSpeaker(id: "others", name: "Others", isSpeaking: othersTalking))
             return list
         }
-        let latest = voices.filter { order.contains($0.speakerID) }.max { $0.end < $1.end }?.speakerID
+        // The voice heard most recently. While that's someone not on show yet
+        // (they may yet turn out to be someone here), no chip lights up
+        // rather than the last person shown.
+        let newest = voices.max { $0.end < $1.end }?.speakerID
+        let latest = newest.flatMap { order.contains($0) ? $0 : nil }
         // Everyone gets a chip, in the order they joined (the card wraps them
         // onto more rows), so the person you want to click is never hidden.
         var shown = order
@@ -527,8 +574,9 @@ final class CallController: ObservableObject {
         return result
     }
 
-    private func stopAndSave() async {
+    private func stopAndSave(byYou: Bool) async {
         guard let recorder else { return }
+        lastCallEnded = CallEnding(at: Date(), byYou: byYou)
         // Take everything about this call now. Saving can take a while (Parakeet
         // re-reads the whole recording), and with back-to-back calls the next
         // call can start meanwhile; it must find Warble ready, not busy.
@@ -564,7 +612,12 @@ final class CallController: ObservableObject {
         savingCall = token
         // Whether the card is still showing this call's save (not a newer call).
         var shownHere: Bool { state == .saving && savingCall == token }
-        if let next = queuedCall {
+        if let app = startAfterHandoff {
+            // "Next call": the new recording starts once this one has let go of the microphone.
+            startAfterHandoff = nil
+            queuedCall = nil
+            Task { await startRecording(app: app, carriedOn: true) }
+        } else if let next = queuedCall {
             queuedCall = nil
             callStarted(next)
         }
@@ -1004,7 +1057,17 @@ final class CallController: ObservableObject {
         // Who each voice is (sure names only, never a guess), so a new engine
         // voice that sounds like a named person joins them more readily.
         splitter.names = namesThisCall.filter { isKnown($0.key) }
+        // Never quietly joined to someone else: a voice with any name (even a
+        // guess), the one being asked about, or one you clicked or split off.
+        var keep = Set(namesThisCall.keys)
+        if let asking = askingWho?.speakerID { keep.insert(asking) }
+        keep.formUnion(checkedAtTalk.filter { $0.value == .infinity }.keys)
+        splitter.keep = keep
+        let rejoinedBefore = splitter.rejoined
         splitter.add(segments)
+        if splitter.rejoined > rejoinedBefore {
+            logDecision("rejoined", voice: "", distance: Float(splitter.rejoined - rejoinedBefore))
+        }
         resolvePendingMove()
         checkNewVoicesAgainstKnownPeople()
         askAboutNextUnknownVoice()
@@ -1055,6 +1118,8 @@ final class CallController: ObservableObject {
                 guard let self else { return }
                 self.voicesBeingChecked.remove(id)
                 self.voicesChecked.insert(id)
+                // Joined to someone heard earlier while it was being checked: nothing left to name.
+                guard self.voiceSegments.contains(where: { $0.speakerID == id }) else { return }
                 if let print = heardSoFar ?? embedding {
                     // People on file only: waiting for someone already on this call only left more speech unnamed.
                     self.checkCandidates[id] = VoiceMatcher.candidates(print, known: known)

@@ -15,6 +15,23 @@ final class OfflineVoices: @unchecked Sendable {
 
     private let lock = NSLock()
     private var loading: Task<Loaded?, Never>?
+    /// The last recording handed to the engine. With back-to-back calls two
+    /// calls can finish close together (or one that ran out of time is still
+    /// going); the engine is one shared model, so recordings go through it
+    /// one at a time, never two at once.
+    private var tail: Task<Void, Never>?
+
+    private func serialized<T>(_ work: @escaping () async -> T) async -> T {
+        lock.lock()
+        let previous = tail
+        let task = Task { () async -> T in
+            await previous?.value
+            return await work()
+        }
+        tail = Task { _ = await task.value }
+        lock.unlock()
+        return await task.value
+    }
 
     /// Downloads the models the first time (done while a call is recorded, so
     /// they're ready when it ends), then loads them.
@@ -49,7 +66,7 @@ final class OfflineVoices: @unchecked Sendable {
             lock.unlock()
             return nil
         }
-        guard let result = try? await loaded.manager.process(file) else { return nil }
+        guard let result = await serialized({ try? await loaded.manager.process(file) }) else { return nil }
         let segments = result.segments.map {
             VoiceSegment(speakerID: $0.speakerId, start: Double($0.startTimeSeconds), end: Double($0.endTimeSeconds))
         }
@@ -244,6 +261,8 @@ struct VoiceLog: Codable, Equatable {
     static var currentSettings: [String: Double] {
         [
             "chunkSeconds": LiveChunks.seconds,
+            "onShowSeconds": VoiceSplitter.onShowSeconds,
+            "rejoinSeconds": VoiceSplitter.rejoinSeconds,
             "newVoiceDistance": Double(SpeakerIdentifier.newVoiceDistance),
             "refineDistance": Double(SpeakerIdentifier.refineDistance),
             "maxDistance": Double(VoiceMatcher.maxDistance),

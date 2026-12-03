@@ -65,14 +65,28 @@ final class CallDetector {
     private var timer: Timer?
     private(set) var current: ActiveCall?
     private var lastSeen: Date?
-    /// How long the mic must be idle before a call counts as over. Short, so
-    /// back-to-back calls are told apart; long enough to ride out AirPods
-    /// switching microphones mid-call.
-    private let endGrace: TimeInterval = 5
+    /// How long the call app must let go of the microphone before the call
+    /// counts as over, when the Mac's microphones just changed (AirPods put
+    /// in, taken out or switching mode): long enough to ride that out.
+    nonisolated static let deviceChangeGrace: TimeInterval = 5
+    /// The same with no microphone change: going from one call straight into
+    /// the next, Teams lets go of the microphone for only a moment, and with
+    /// the 5 s wait the two calls ran together as one recording.
+    nonisolated static let quickGrace: TimeInterval = 2
+    /// A microphone change this recent counts as the reason for a gap.
+    nonisolated static let deviceChangeWindow: TimeInterval = 8
+    /// When the Mac's microphones last changed (the default one, or the list).
+    private var lastDeviceChange: Date = .distantPast
+    private var lastDevices: MicDevices?
+    /// The call app's processes holding the microphone at the last check, for the call log.
+    private var lastHolders: [MicUser] = []
+    /// Told about the microphone changing hands mid-call, for the call log.
+    var onNote: ((String) -> Void)?
 
     func start() {
         guard timer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+        // Twice a second, so the moment Teams lets go between two calls isn't missed.
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.poll() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -86,7 +100,21 @@ final class CallDetector {
 
     private func poll() {
         let ownPID = ProcessInfo.processInfo.processIdentifier
+        let devices = MicDevices.current()
+        if let last = lastDevices, last != devices {
+            lastDeviceChange = Date()
+            onNote?("microphones changed (default input \(devices.defaultInput) at \(Int(devices.rate)) Hz, \(devices.count) devices)")
+        }
+        lastDevices = devices
         update(users: Self.processesUsingMicrophone().filter { $0.pid != ownPID }, now: Date())
+    }
+
+    /// Notes that the Mac's microphones changed at `now` (used by tests).
+    func microphonesChanged(at now: Date) { lastDeviceChange = now }
+
+    /// How long a gap ends the call: short, unless the microphones just changed. Pure.
+    nonisolated static func grace(sinceDeviceChange: TimeInterval) -> TimeInterval {
+        sinceDeviceChange <= deviceChangeWindow ? deviceChangeGrace : quickGrace
     }
 
     /// One check: which apps are using the microphone at `now`. Separate from
@@ -97,6 +125,12 @@ final class CallDetector {
             return ActiveCall(app: app, bundleID: user.bundleID, pid: user.pid)
         }
         if let call = current {
+            let holders = users.filter { user in matches.contains { $0.pid == user.pid && $0.app == call.app } }
+            if holders != lastHolders {
+                let list = holders.map { "\($0.bundleID) (\($0.pid))" }.joined(separator: ", ")
+                onNote?(holders.isEmpty ? "\(call.app.name) let go of the microphone" : "microphone held by \(list)")
+                lastHolders = holders
+            }
             if let same = matches.first(where: { $0.app == call.app }) {
                 // Still on the call (its audio process may have changed).
                 current = same
@@ -106,9 +140,11 @@ final class CallDetector {
                 // aren't all recognisable as FaceTime: while anything still
                 // has the microphone, the call goes on.
                 lastSeen = now
-            } else if let lastSeen, now.timeIntervalSince(lastSeen) > endGrace {
+            } else if let lastSeen,
+                      now.timeIntervalSince(lastSeen) > Self.grace(sinceDeviceChange: now.timeIntervalSince(lastDeviceChange)) {
                 // The call app let go of the microphone: the call is over.
                 current = nil
+                lastHolders = []
                 onCallEnded?(call)
             }
         }
@@ -117,6 +153,7 @@ final class CallDetector {
         if current == nil, let match = matches.first {
             current = match
             lastSeen = now
+            lastHolders = users.filter { user in matches.contains { $0.pid == user.pid && $0.app == match.app } }
             onCallStarted?(match)
         }
     }
@@ -176,5 +213,36 @@ final class CallDetector {
         }
         guard status == noErr, let value else { return nil }
         return value.takeRetainedValue() as String
+    }
+}
+
+/// The Mac's microphones: the default one and how many audio devices there
+/// are. A change means AirPods were put in, taken out or switched.
+struct MicDevices: Equatable {
+    var defaultInput: AudioObjectID
+    var count: Int
+    var rate: Float64
+
+    static func current() -> MicDevices {
+        let system = AudioObjectID(kAudioObjectSystemObject)
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        var device = AudioObjectID(0)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        if AudioObjectGetPropertyData(system, &address, 0, nil, &size, &device) != noErr { device = 0 }
+        address.mSelector = kAudioHardwarePropertyDevices
+        var listSize: UInt32 = 0
+        if AudioObjectGetPropertyDataSize(system, &address, 0, nil, &listSize) != noErr { listSize = 0 }
+        // AirPods switching to their call mode changes the rate, not the device.
+        var rate: Float64 = 0
+        if device != 0 {
+            var rateAddress = AudioObjectPropertyAddress(mSelector: kAudioDevicePropertyNominalSampleRate,
+                                                         mScope: kAudioObjectPropertyScopeGlobal,
+                                                         mElement: kAudioObjectPropertyElementMain)
+            var rateSize = UInt32(MemoryLayout<Float64>.size)
+            if AudioObjectGetPropertyData(device, &rateAddress, 0, nil, &rateSize, &rate) != noErr { rate = 0 }
+        }
+        return MicDevices(defaultInput: device, count: Int(listSize) / MemoryLayout<AudioObjectID>.size, rate: rate)
     }
 }

@@ -234,6 +234,24 @@ struct CallPanelView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .help("Shrink to a small pill")
+            if appName != CallApp.manual.name {
+                Button {
+                    calls.startNextCall()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "forward.end.fill").font(.system(size: 7, weight: .bold))
+                        Text("Next call").font(.caption.weight(.medium))
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .foregroundStyle(.primary)
+                    .background(Capsule().fill(WarbleColor.surface))
+                    .overlay(Capsule().strokeBorder(WarbleColor.line, lineWidth: 1))
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .help("You've moved on to another call: save this one and start transcribing the new one")
+            }
             Button {
                 calls.stopRecording()
             } label: {

@@ -58,11 +58,20 @@ struct VoiceSplitter {
     static let onlyPersonDistance: Float = 0.55
     /// A voice with this much talk is on show in the call panel (the panel
     /// uses this too), so it is never quietly taken to be someone else.
-    /// 3 s rather than 2: on Jonny's calls most false new voices said only
-    /// 1-2 s, in bits too short to judge, and showed up as a chip anyway.
-    /// The extra second gives them a clear stretch in which to be joined to
-    /// the person they really are before they ever appear.
-    static let onShowSeconds: TimeInterval = 3
+    /// 6 s (was 3, and 2 before that): Jonny, 3 December, still often saw
+    /// "a bunch of new speakers" mid-call that weren't new people. On his
+    /// recorded call nearly every false new voice said 1-4 s before it went
+    /// quiet or was recognised. Until a voice has said 6 s it isn't shown
+    /// and is looked at again with everything it has said (see
+    /// `rejoinIfHeardEarlier`), so it can quietly turn out to be someone
+    /// already on the call first. A real newcomer appears a second or two later.
+    static let onShowSeconds: TimeInterval = 6
+    /// A voice not yet on show is compared again once it has this much
+    /// clear speech, and after each clear stretch from then on.
+    static let rejoinSeconds: TimeInterval = 2
+    /// Voices the controller is asking about, or that you named or moved:
+    /// never quietly joined to anyone.
+    var keep: Set<String> = []
     /// The names given so far (voice to name), if the controller passes
     /// them: then "clearly nearer" is judged person by person, so someone
     /// already heard as two voices still counts as one person.
@@ -108,7 +117,10 @@ struct VoiceSplitter {
 
     /// Adds what the engine heard, checking each stretch.
     mutating func add(_ new: [VoiceSegment]) {
-        for segment in new { add(segment) }
+        for segment in new {
+            add(segment)
+            if let voice = segments.last?.speakerID { rejoinIfHeardEarlier(voice) }
+        }
     }
 
     private mutating func add(_ segment: VoiceSegment) {
@@ -181,29 +193,87 @@ struct VoiceSplitter {
         if let decided = sameAs[id] { return decided }
         // Until its first clear stretch it shows as a voice of its own.
         guard !segment.embedding.isEmpty, segment.end - segment.start >= Self.judgeSeconds else { return id }
-        // Already on show by then (2 s of short bits): left as it is, so a
+        // Already on show by then (6 s of short bits): left as it is, so a
         // voice on screen, or being asked about, never just disappears.
         let shown = segments.indices.filter { engineIDs[$0] == id }
             .reduce(0) { $0 + segments[$1].end - segments[$1].start }
         guard shown < Self.onShowSeconds, let earlier = voiceHeardEarlier(soundingLike: segment.embedding),
-              let owner = family.first(where: { $0.value.contains(earlier) })?.key, owner != id else {
+              case let heard = owner(of: earlier), heard != id else {
             sameAs[id] = id
             return id
         }
-        sameAs[id] = owner
+        sameAs[id] = heard
         // Its first few short stretches were that person too.
         for index in segments.indices where engineIDs[index] == id {
             segments[index].speakerID = earlier
-            engineIDs[index] = owner
+            engineIDs[index] = heard
         }
         family[id] = nil
         lastVoice[id] = earlier
         doubt[id] = nil
-        return owner
+        return heard
     }
 
+    /// The engine voice that `voice` belongs to: an engine voice is its own,
+    /// a voice split off inside one ("S1#2") is that engine voice's.
+    private func owner(of voice: String) -> String {
+        if family[voice] != nil { return voice }
+        if let hash = voice.lastIndex(of: "#") {
+            let engine = String(voice[..<hash])
+            if family[engine]?.contains(voice) == true { return engine }
+        }
+        return family.first { $0.value.contains(voice) }?.key ?? voice
+    }
+
+    /// A voice that isn't on show yet, looked at again with everything it has
+    /// said so far. One stretch of a few seconds can come out a little off
+    /// (a choppy line, a cough, someone talking over them), which is how
+    /// someone already on the call became a "new speaker"; all their speech
+    /// together is much steadier. If it now clearly sounds like someone
+    /// heard earlier, it's them, and it never appears as a voice of its own.
+    private mutating func rejoinIfHeardEarlier(_ voice: String) {
+        guard !keep.contains(voice), names[voice] == nil, anchors[voice] != nil else { return }
+        var talk: TimeInterval = 0
+        for s in segments where s.speakerID == voice { talk += s.end - s.start }
+        guard talk < Self.onShowSeconds, let print = callPrint(for: voice, atLeast: Self.rejoinSeconds),
+              let target = voiceHeardEarlier(soundingLike: print, excluding: voice), target != voice else { return }
+        // An engine voice that already has voices split off inside it is left alone.
+        if let members = family[voice], members != [voice] { return }
+        join(voice, into: target)
+    }
+
+    /// Everything `voice` said becomes `target`'s, and from now on the engine
+    /// voice it came from is checked as `target`'s.
+    private mutating func join(_ voice: String, into target: String) {
+        for i in segments.indices where segments[i].speakerID == voice { segments[i].speakerID = target }
+        anchors[voice] = nil
+        for (key, value) in lastVoice where value == voice { lastVoice[key] = target }
+        if family[voice] != nil {
+            // An engine voice of its own: its stretches are now judged as the target's.
+            let home = owner(of: target)
+            family[voice] = nil
+            sameAs[voice] = home
+            for i in engineIDs.indices where engineIDs[i] == voice { engineIDs[i] = home }
+            doubt[voice] = nil
+            lastVoice[voice] = target
+        } else {
+            // A voice split off inside an engine voice: that engine voice holds
+            // the target instead, so its speech that sounds like them is theirs.
+            for (engine, members) in family where members.contains(voice) {
+                var updated = members.filter { $0 != voice }
+                if !updated.contains(target) { updated.append(target) }
+                family[engine] = updated
+                doubt[engine] = []
+            }
+        }
+        rejoined += 1
+    }
+
+    /// How many voices were quietly joined to someone heard earlier (for the voice log).
+    private(set) var rejoined = 0
+
     /// The voice heard so far that `embedding` clearly sounds like, if any.
-    private func voiceHeardEarlier(soundingLike embedding: [Float]) -> String? {
+    private func voiceHeardEarlier(soundingLike embedding: [Float], excluding excluded: String? = nil) -> String? {
         // Nearest voice per person (a named person's voices count as one,
         // unless that name is on two voices that sound nothing alike).
         let named = anchors.compactMap { id, anchor in
@@ -211,7 +281,7 @@ struct VoiceSplitter {
         }
         let mixedUp = VoiceMatcher.conflictingNames(named)
         var nearest: [String: (id: String, distance: Float)] = [:]
-        for (id, anchor) in anchors where anchor.seconds >= 2 {
+        for (id, anchor) in anchors where anchor.seconds >= 2 && id != excluded {
             var person = id
             if let name = names[id]?.lowercased(), !mixedUp.contains(name) { person = "name:" + name }
             let distance = Self.distance(embedding, anchor.sum)
