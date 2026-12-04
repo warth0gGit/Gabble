@@ -349,6 +349,38 @@ struct VoiceSplitter {
     }
 
     /// How a voice sounded on this call, once Warble has heard enough of it.
+    // MARK: - "New call started"
+
+    /// Moves everything heard `seconds` later: the call turned out to have
+    /// begun before its recording did (see `CallSwitch`).
+    mutating func shift(by seconds: TimeInterval) {
+        for index in segments.indices {
+            segments[index].start += seconds
+            segments[index].end += seconds
+        }
+    }
+
+    /// Adds stretches heard before this call's own recording began, taken
+    /// over from the last call. Only used once the call has ended.
+    mutating func insertEarlier(_ earlier: [VoiceSegment]) {
+        segments = earlier + segments
+        engineIDs = earlier.map { $0.engineID ?? $0.speakerID } + engineIDs
+    }
+
+    /// Forgets everything heard from `seconds` on: it belongs to the next call.
+    mutating func cut(at seconds: TimeInterval) {
+        var kept: [VoiceSegment] = []
+        var keptEngines: [String] = []
+        for (segment, engine) in zip(segments, engineIDs) where segment.start < seconds {
+            var s = segment
+            s.end = min(s.end, seconds)
+            kept.append(s)
+            keptEngines.append(engine)
+        }
+        segments = kept
+        engineIDs = keptEngines
+    }
+
     func fingerprint(for voice: String) -> [Float]? {
         guard let anchor = anchors[voice], anchor.seconds >= 2 else { return nil }
         return Self.unit(anchor.sum)

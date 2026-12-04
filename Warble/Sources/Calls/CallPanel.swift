@@ -264,7 +264,7 @@ struct CallPanelView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("You've moved on to another call: save this one and start transcribing the new one")
+                .help("You've moved on to another call: Warble finds where it really started, saves the last call up to there and carries on with the new one")
             }
             Button {
                 calls.stopRecording()

@@ -226,7 +226,10 @@ final class CallController: ObservableObject {
 
         detector.onCallStarted = { [weak self] call in self?.callStarted(call) }
         detector.onCallEnded = { [weak self] call in self?.callEnded(call) }
-        detector.onNote = { [weak self] text in self?.recorder?.log.note(text) }
+        detector.onNote = { [weak self] text in
+            self?.recorder?.log.note(text)
+            self?.noteMicrophone(text)
+        }
 
         appState.$callApps
             .combineLatest(appState.$promptForCalls)
@@ -351,14 +354,80 @@ final class CallController: ObservableObject {
     /// "Next call": you've moved on to another call without Warble noticing
     /// (for example you joined the next meeting before leaving this one).
     /// This call is saved in the background and a new one starts now.
+    /// Warble looks back from the press for where the new call really began
+    /// (see `CallSwitch`) and moves everything after that into it.
     func startNextCall() {
         guard isRecording, let app = callApp else { return }
-        recorder?.log.note("Next call pressed: saving this call, starting a new one")
+        recorder?.log.note("New call started pressed: saving this call, starting a new one")
+        let handoff = Handoff(pressedAt: Date())
+        pendingHandoff = handoff
         startAfterHandoff = app
-        Task { await stopAndSave(byYou: true) }
+        Task { await stopAndSave(byYou: true, handoff: handoff) }
     }
     /// The call to start as soon as the one being stopped has let go of the card.
     private var startAfterHandoff: CallApp?
+
+    /// A press of "New call started".
+    struct Handoff: Equatable {
+        var id = UUID()
+        var pressedAt: Date
+    }
+    /// The press waiting for its new call to start.
+    private var pendingHandoff: Handoff?
+    /// The press that started the call being transcribed now, if one did.
+    private var currentHandoff: Handoff?
+    /// What each press's last call heard after the switch, for its new call.
+    private var carried: [UUID: CallSwitch.CarriedStart] = [:]
+    /// When the microphone changed hands on this call.
+    private var micMoments: [(at: Date, strength: Double)] = []
+
+    /// What this call heard between the switch and the press, for the new
+    /// call to begin with: the lines, the voices (as "before-S2", with their
+    /// names and how they sounded) and the audio, cut from this call's
+    /// recordings into files of their own next to them.
+    nonisolated static func carry(lines: [CallTranscript.Segment], started: Date,
+                                  recordings: [CallRetranscriber.Recording], voices: [VoiceSegment],
+                                  names: [String: String], prints: [String: [Float]],
+                                  from at: TimeInterval, to end: TimeInterval, reason: String) async -> CallSwitch.CarriedStart {
+        let moved = lines.filter {
+            let middle = CallSwitch.middle(of: $0)
+            return middle >= at && middle < end + 0.5
+        }.map { CallSwitch.shifted($0, by: -at) }
+        let heard = CallSwitch.voices(voices, from: at, to: end).map { segment -> VoiceSegment in
+            var s = segment
+            s.speakerID = CallSwitch.carriedPrefix + segment.speakerID
+            s.engineID = nil
+            return s
+        }
+        var carriedNames: [String: String] = [:]
+        var carriedPrints: [String: [Float]] = [:]
+        for id in Set(heard.map(\.speakerID)) {
+            let original = String(id.dropFirst(CallSwitch.carriedPrefix.count))
+            carriedNames[id] = names[original]
+            carriedPrints[id] = prints[original]
+        }
+        var audio: [CallRetranscriber.Recording] = []
+        for recording in recordings {
+            let from = at - recording.startOffset
+            let to = end - recording.startOffset
+            guard to > 0 else { continue }
+            let name = recording.file.deletingPathExtension().lastPathComponent + "-after-switch.caf"
+            let destination = recording.file.deletingLastPathComponent().appendingPathComponent(name)
+            try? FileManager.default.removeItem(at: destination)
+            guard CallSwitch.copyAudio(recording.file, from: max(0, from), to: to, into: destination) else { continue }
+            audio.append(CallRetranscriber.Recording(file: destination, speaker: recording.speaker, startOffset: max(0, -from)))
+        }
+        return CallSwitch.CarriedStart(startsAt: started.addingTimeInterval(at), lines: moved, recordings: audio,
+                                       voices: heard, names: carriedNames, prints: carriedPrints, reason: reason)
+    }
+
+    /// Keeps the call app letting go of the microphone, or the Mac's
+    /// microphones changing, as clues to where a call ended.
+    private func noteMicrophone(_ note: String) {
+        guard isRecording else { return }
+        let strength = note.contains("let go of the microphone") ? CallSwitch.MicMoment.letGo : CallSwitch.MicMoment.changed
+        micMoments.append((Date(), strength))
+    }
 
     /// Starts transcribing the call app that's using the microphone now, from
     /// the menu bar, in case Warble didn't ask (for example a call that
@@ -461,6 +530,10 @@ final class CallController: ObservableObject {
             recorder.log.note("detected through \(call.bundleID)")
         }
         if carriedOn { recorder.log.note("started straight after the previous call") }
+        // Started by "New call started": the start of this call may be in the last call's recording.
+        currentHandoff = carriedOn ? pendingHandoff : nil
+        pendingHandoff = nil
+        micMoments = []
         do {
             try await recorder.start(hints: lexicon.recognitionHints)
             startSpeakerMeter()
@@ -616,7 +689,9 @@ final class CallController: ObservableObject {
         return result
     }
 
-    private func stopAndSave(byYou: Bool) async {
+    /// - `handoff`: "New call started" was pressed: the call is cut where the
+    ///   new one really began, and what came after goes to the new call.
+    private func stopAndSave(byYou: Bool, handoff: Handoff? = nil) async {
         guard let recorder else { return }
         lastCallEnded = CallEnding(at: Date(), byYou: byYou)
         // Take everything about this call now. Saving can take a while (Parakeet
@@ -636,6 +711,10 @@ final class CallController: ObservableObject {
         let callDecisions = decisions
         // Names you said were wrong stay off this call's transcript.
         let blocked = blockedNames
+        // For "New call started": how this call began, and the microphone's changes.
+        let startedBy = currentHandoff
+        currentHandoff = nil
+        let moments = micMoments
         lastNaming = nil
         fixing = nil
         lastFix = nil
@@ -670,18 +749,83 @@ final class CallController: ObservableObject {
         }
 
         var finished = await recorder.stop()
+        // This call's own recordings, and (after "New call started") the
+        // start of it that the last call's recording heard.
+        var ownRecordings = recorder.recordings
+        var carriedRecordings: [CallRetranscriber.Recording] = []
+        if let startedBy, let carry = carried.removeValue(forKey: startedBy.id) {
+            let lead = finished.started.timeIntervalSince(carry.startsAt)
+            if lead > 0, lead <= CallSwitch.lookBack + 120 {
+                // The call began `lead` seconds before its own recording: everything moves on by that.
+                finished.started = carry.startsAt
+                finished.segments = carry.lines + finished.segments.map { CallSwitch.shifted($0, by: lead) }
+                ownRecordings = ownRecordings.map { recording in
+                    var moved = recording
+                    moved.startOffset += lead
+                    return moved
+                }
+                carriedRecordings = carry.recordings
+                heard.splitter.shift(by: lead)
+                var printsNow: [String: [Float]] = [:]
+                for id in Set(heard.splitter.segments.map(\.speakerID)) {
+                    if let print = heard.splitter.fingerprint(for: id) { printsNow[id] = print }
+                }
+                let adopted = CallSwitch.adopt(carry, printsNow: printsNow, namesNow: names)
+                heard.splitter.insertEarlier(adopted.voices)
+                for (id, name) in adopted.names where names[id] == nil { names[id] = name }
+                recorder.log.note(String(format: "began %.0f s before its recording (%@): took over %d lines from the last call",
+                                         lead, carry.reason, carry.lines.count))
+            }
+        }
+        // "New call started" on this call: find where it really ended. What
+        // came after goes to the new call; this call keeps what came before.
+        var cutAt: TimeInterval?
+        var movedToNext: TimeInterval = 0
+        if let handoff {
+            let pressed = handoff.pressedAt.timeIntervalSince(finished.started)
+            let mic = moments.map { CallSwitch.MicMoment(at: $0.at.timeIntervalSince(finished.started), strength: $0.strength) }
+            let cut = CallSwitch.find(pressedAt: pressed, lines: finished.segments, voices: heard.splitter.segments, mic: mic)
+            let at = cut?.at ?? pressed
+            cutAt = at
+            if let cut {
+                recorder.log.note(String(format: "New call started pressed at %.0f s; the call switched at %.0f s (%@)",
+                                         pressed, cut.at, cut.reason))
+            } else {
+                recorder.log.note(String(format: "New call started pressed at %.0f s; no clear switch before that, cut there", pressed))
+            }
+            if pressed - at >= 1 {
+                var prints: [String: [Float]] = [:]
+                for id in Set(heard.splitter.segments.map(\.speakerID)) {
+                    if let print = heard.splitter.fingerprint(for: id) { prints[id] = print }
+                }
+                let carry = await Self.carry(lines: finished.segments, started: finished.started,
+                                             recordings: carriedRecordings + ownRecordings,
+                                             voices: heard.splitter.segments, names: names, prints: prints,
+                                             from: at, to: pressed, reason: cut?.reason ?? "")
+                // Anything a call that never started left behind goes.
+                carried = carried.filter { Date().timeIntervalSince($0.value.startsAt) < 3 * 60 * 60 }
+                carried[handoff.id] = carry
+                movedToNext = pressed - at
+            }
+            heard.splitter.cut(at: at)
+        }
         if appState.recognitionModel == .parakeet, await ParakeetService.shared.isReady {
             // Parakeet re-reads a call at well over 100× real time, so this is
             // normally seconds. Never let it hold up saving: keep the live
             // transcript if it takes far longer than it should.
             let minutes = Date().timeIntervalSince(finished.started) / 60
             let current = finished
-            let recordings = recorder.recordings
+            let recordings = carriedRecordings + ownRecordings
             if let better = await withDeadline(seconds: 60 + minutes * 10, {
                 await self.retranscribe(current, recordings: recordings)
             }) {
                 finished = better
             }
+        }
+        if let cutAt {
+            // Only what was said before the switch.
+            finished.segments = finished.segments.filter { CallSwitch.middle(of: $0) < cutAt }
+            finished.ended = finished.started.addingTimeInterval(cutAt)
         }
         if savingRereads { await showStep(.tidying, for: token) }
         var voicesHeard = heard.splitter.segments
@@ -712,20 +856,30 @@ final class CallController: ObservableObject {
         var reviewPrints: [String: [Float]]?
         let liveNames = names
         var reviewHeard: [VoiceSegment]?
-        if let others = recorder.recordings.first(where: { $0.speaker == CallRecorder.othersLabel }) {
+        if let others = ownRecordings.first(where: { $0.speaker == CallRecorder.othersLabel }) {
             let minutes = finished.duration / 60
             let file = others.file
             if let found = await withDeadline(seconds: 30 + minutes * 4, { await OfflineVoices.shared.voices(in: file) }) ?? nil {
-                let shifted = found.segments.map { segment -> VoiceSegment in
+                var shifted = found.segments.map { segment -> VoiceSegment in
                     var s = segment
                     s.start += others.startOffset
                     s.end += others.startOffset
                     return s
                 }
-                if let reviewed = VoiceReview.relabel(review: shifted, live: voicesHeard, names: names,
+                // After "New call started", only what this call heard before the switch.
+                if let cutAt { shifted = CallSwitch.voices(shifted, from: 0, to: cutAt) }
+                // Voices taken over from the last call's recording aren't in this one.
+                let earlier = voicesHeard.filter { $0.end <= others.startOffset + 0.5 }
+                let inFile = voicesHeard.filter { $0.end > others.startOffset + 0.5 }
+                if let reviewed = VoiceReview.relabel(review: shifted, live: inFile, names: names,
                                                       fingerprints: found.fingerprints) {
-                    voicesHeard = reviewed.segments
-                    names = reviewed.names
+                    let joined = CallSwitch.joinEarlier(earlier, live: inFile, review: reviewed.segments)
+                    voicesHeard = joined + reviewed.segments
+                    var reviewedNames = reviewed.names
+                    for id in Set(joined.map(\.speakerID)) where reviewedNames[id] == nil {
+                        if let name = names[id] { reviewedNames[id] = name }
+                    }
+                    names = reviewedNames
                     reviewHeard = reviewed.segments
                     // Each of the recording's voices, in the same terms as the
                     // people Warble knows. A voice nobody named that clearly
@@ -787,7 +941,7 @@ final class CallController: ObservableObject {
         }
         finished.meeting = callMeeting ?? calendar.meeting(at: finished.started, appName: finished.appName)
         // "Check who spoke": only when a voice is unnamed, guessed or shared.
-        let othersRecording = recorder.recordings.first { $0.speaker == CallRecorder.othersLabel }
+        let othersRecording = ownRecordings.first { $0.speaker == CallRecorder.othersLabel }
         let lines = finished.segments
         var checkRows = SpeakerCheck.rows(voices: voicesHeard, names: names, namedLive: namedLive,
                                           prints: checkPrints) { id in
@@ -836,7 +990,7 @@ final class CallController: ObservableObject {
                                    speakers: finished.speakers.count,
                                    words: SummaryChunker.wordCount(finished.plainText),
                                    summaryPending: finished.summary == .pending)
-            notifySaved(finished, stats: stats, url: url, filed: sure?.folder)
+            notifySaved(finished, stats: stats, url: url, filed: sure?.folder, movedToNext: movedToNext)
             // A newer call has taken over the card: this one stays where it was
             // saved (Unfiled if Warble wasn't sure), and the notification says so.
             guard shownHere else {
@@ -891,13 +1045,17 @@ final class CallController: ObservableObject {
         savingStep = step
     }
 
-    private func notifySaved(_ call: CallTranscript, stats: SavedStats, url: URL, filed folder: String?) {
+    /// - `movedToNext`: seconds from the end that went to the next call ("New call started").
+    private func notifySaved(_ call: CallTranscript, stats: SavedStats, url: URL, filed folder: String?,
+                             movedToNext: TimeInterval = 0) {
         let name = call.meeting?.title ?? "\(call.shortAppName) call"
         let people = stats.speakers == 1 ? "1 speaker" : "\(stats.speakers) speakers"
         let place = folder.map { "Filed in \($0)." } ?? "Saved in Unfiled."
+        let moved = movedToNext >= 5
+            ? " The last \(ElapsedTime.format(movedToNext)) went to the new call, where it really started." : ""
         CallNotifier.shared.transcriptSaved(
             title: "Call transcript saved",
-            body: "\(name): \(stats.minutes) min, \(people). \(place)",
+            body: "\(name): \(stats.minutes) min, \(people). \(place)\(moved)",
             url: url)
     }
 
