@@ -28,7 +28,7 @@ struct WarbleApp: App {
             calls.summaryQueue.start()
             // The pages (Today, Actions, People…) and the window that shows them.
             // Not while the unit tests run inside the app.
-            if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            if !TestRun.isActive {
                 DashboardServer.shared.start(appState: appState)
                 DashboardWeb.shared.connect(appState: appState, calls: calls)
             }

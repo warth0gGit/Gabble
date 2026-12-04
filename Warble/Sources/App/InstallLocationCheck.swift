@@ -8,7 +8,7 @@ enum InstallLocationCheck {
     private static var shown = false
 
     static func warnIfNeeded() {
-        guard !shown else { return }
+        guard !shown, !TestRun.isActive else { return }
         let path = Bundle.main.bundlePath
         let inApplications = path.hasPrefix("/Applications/")
             || path.hasPrefix(NSHomeDirectory() + "/Applications/")

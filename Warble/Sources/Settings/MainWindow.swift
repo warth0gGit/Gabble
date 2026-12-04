@@ -77,7 +77,8 @@ struct MainWindow: View {
             permissions.refresh()
             InstallLocationCheck.warnIfNeeded()
             // The first time IBM Warble opens, show what to switch on.
-            if !permissions.allRequiredGranted, !UserDefaults.standard.bool(forKey: "shownPermissionsOnce") {
+            if !TestRun.isActive, !permissions.allRequiredGranted,
+               !UserDefaults.standard.bool(forKey: "shownPermissionsOnce") {
                 UserDefaults.standard.set(true, forKey: "shownPermissionsOnce")
                 settingsTab = .permissions
                 page = .settings
