@@ -71,6 +71,7 @@ a.chip:hover{text-decoration:none;border-color:var(--accent)}
 .segb button[aria-pressed=true]{background:var(--accent);color:#fff}
 .field{display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid transparent;border-bottom-color:var(--fieldline);padding:0 12px;height:40px;min-width:0}
 .field input,.field select,.field textarea{flex:1;min-width:0;border:0;background:none;outline:none;height:100%}
+.field input{width:0} /* fill the field, but never push a narrow card wider (it hid the end of Insights' program list) */
 .field textarea{resize:none;padding:10px 0;line-height:1.4}
 input::placeholder,textarea::placeholder{color:var(--helper)}
 .addrow{display:flex;gap:8px}
@@ -97,6 +98,7 @@ details.fold>summary::before{content:"▸ ";color:var(--helper)} details.fold[op
 .prio{display:flex;gap:10px;padding:10px 10px 10px 8px;border-left:3px solid transparent;cursor:pointer;align-items:flex-start}
 .prio:hover{background:var(--layer2)}
 .prio.sel{background:var(--accentbg);border-left-color:var(--accent)}
+.prio:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .prio .t{display:flex;gap:6px;align-items:baseline;justify-content:space-between}
 .prio .snip{font-size:12px;color:var(--text2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block;background:var(--helper)}
@@ -561,7 +563,7 @@ P.insights = () => {
  <div class="ins">
   <div class="card" style="padding:12px 8px;gap:4px"><div class="ch" style="padding:0 8px"><h3>Your programs</h3><span class="helper">${ts.length}</span></div>
    <span class="helper" style="padding:0 8px 6px">Warble finds these in your meetings and notes. Tick one when it's finished, or add your own.</span>
-   ${ts.map(x => `<div class="prio${t && x.id === t.id ? " sel" : ""}" data-topic="${esc(x.id)}"><button class="chk" data-untopic="${esc(x.id)}" aria-label="Take ${esc(x.title)} off the list"></button><div style="flex:1;display:grid;gap:2px;min-width:0"><div class="t"><b style="font-weight:600"><span class="dot ${esc(x.rag)}" style="margin-right:6px"></span>${esc(x.title)}</b><span class="st ${esc(x.rag)}">${esc(statusWord(x))}</span></div><span class="snip">${inline(x.headline, urls)}</span></div></div>`).join("")}
+   ${ts.map(x => `<div class="prio${t && x.id === t.id ? " sel" : ""}" data-topic="${esc(x.id)}" id="tp-${esc(x.id)}" role="button" tabindex="0"${t && x.id === t.id ? ' aria-current="true"' : ""}><button class="chk" data-untopic="${esc(x.id)}" aria-label="Take ${esc(x.title)} off the list"></button><div style="flex:1;display:grid;gap:2px;min-width:0"><div class="t"><b style="font-weight:600"><span class="dot ${esc(x.rag)}" style="margin-right:6px"></span>${esc(x.title)}</b><span class="st ${esc(x.rag)}">${esc(statusWord(x))}</span></div><span class="snip">${inline(x.headline, {})}</span></div></div>`).join("")}
    ${reqs.map(r => `<div class="prio"><span class="spin" style="margin-top:2px"${r.status === "failed" ? " hidden" : ""}></span><div style="flex:1;display:grid;gap:2px"><b style="font-weight:600">${esc(r.title)}</b><span class="snip">${r.status === "failed" ? "Couldn't look into this one." : "Looking into it… a minute or two."}</span></div><button class="more" style="opacity:1" data-unreq="${esc(r.title)}" aria-label="Remove">×</button></div>`).join("")}
    ${!ts.length && !reqs.length ? `<div class="empty">${ins.running ? "Reading your notes…" : "No programs yet. Click Refresh, or add one below."}</div>` : ""}
    <form class="addrow" id="reqf" style="padding:8px 8px 0"><div class="field" style="flex:1;height:34px"><input id="reqt" placeholder="Add a program…" aria-label="Add a program"></div><button class="btn small">Add</button></form>
@@ -648,15 +650,21 @@ async function ask(q, topic) {
   } finally { clearInterval(chatTimer); chatCtrl = null; saveChat(); paintChat(); }
 }
 
+/* An answer waits in the Decisions inbox until the next update applies it, so the question is
+   still in the queue. Answered (here or before) means it no longer needs you. */
+const answerOf = q => S.decAns[q.id] || q.answer || "";
+const openQuestions = () => (D.decisions || []).filter(q => !answerOf(q));
 P.housekeeping = () => {
-  const qs = D.decisions || [], notes = D.runNotes || [];
+  const qs = openQuestions(), done = (D.decisions || []).filter(q => answerOf(q)), notes = D.runNotes || [];
   return `
  <p class="muted">Questions about the system itself, not your work: who's who in transcripts, duplicates, old notes. They come from the update after each call and the weekly tidy-up.</p>
  <div class="card"><div class="ch"><h3>Needs your answer</h3><span class="helper">${qs.length}</span></div>
-  ${qs.map(q => { const a = S.decAns[q.id]; return `<div class="row" style="display:grid;gap:6px"><b style="font-weight:600">${esc(q.q)}</b>${q.why ? `<span class="muted" style="font-size:13px">${esc(q.why)}</span>` : ""}
-   ${a ? `<span class="helper">You said: <b>${esc(a)}</b>. The next update applies it.</span>` : `<div class="chips">${q.text ? "" : `<button class="btn small${q.suggest === "no" ? " ghost" : ""}" data-dq="${esc(q.id)}" data-a="Yes">Yes</button><button class="btn small${q.suggest === "no" ? "" : " ghost"}" data-dq="${esc(q.id)}" data-a="No">No</button>`}<button class="btn ghost small" data-dq="${esc(q.id)}" data-a="Ignore">Ignore</button>
-    <form class="addrow" data-dqform="${esc(q.id)}" style="flex:1;min-width:220px"><div class="field" style="flex:1;height:30px"><input placeholder="Or answer in your own words" aria-label="Your answer"></div><button class="btn ghost small">Send</button></form></div>`}
-   ${q.sourceUrl ? `<a href="${esc(q.sourceUrl)}" class="helper">From ${esc(q.source)}</a>` : ""}</div>`; }).join("") || `<div class="muted" style="padding:8px 0">Nothing to answer. Nice.</div>`}</div>
+  ${qs.map(q => `<div class="row" style="display:grid;gap:6px"><b style="font-weight:600">${esc(q.q)}</b>${q.why ? `<span class="muted" style="font-size:13px">${esc(q.why)}</span>` : ""}
+   <div class="chips">${q.text ? "" : `<button class="btn small${q.suggest === "no" ? " ghost" : ""}" data-dq="${esc(q.id)}" data-a="Yes">Yes</button><button class="btn small${q.suggest === "no" ? "" : " ghost"}" data-dq="${esc(q.id)}" data-a="No">No</button>`}<button class="btn ghost small" data-dq="${esc(q.id)}" data-a="Ignore">Ignore</button>
+    <form class="addrow" data-dqform="${esc(q.id)}" style="flex:1;min-width:220px"><div class="field" style="flex:1;height:30px"><input placeholder="Or answer in your own words" aria-label="Your answer"></div><button class="btn ghost small">Send</button></form></div>
+   ${q.sourceUrl ? `<a href="${esc(q.sourceUrl)}" class="helper">From ${esc(q.source)}</a>` : ""}</div>`).join("") || `<div class="muted" style="padding:8px 0">Nothing to answer. Nice.</div>`}</div>
+ ${done.length ? `<div class="card"><div class="ch"><h3>Answered</h3><span class="helper">The next update applies these</span></div>
+  ${done.map(q => `<div class="row" style="display:grid;gap:4px"><span>${esc(q.q)}</span><span class="helper">You said: <b>${esc(answerOf(q))}</b></span></div>`).join("")}</div>` : ""}
  <div class="card"><h3>Tell the next update</h3><span class="helper">e.g. "The launch tracker v2 is in the Inbox. It replaces v1."</span>
   <form class="addrow" id="rnf"><div class="field" style="flex:1"><input id="rnt" placeholder="What should the next update know or do?" aria-label="Note for the next update"></div><button class="btn">Send</button></form>
   ${notes.map(n => `<div class="row"><div class="txt${n.done ? " muted" : ""}">${esc(n.text)}<div class="helper">${esc(n.at)}${n.done ? ` · done${n.result ? ": " + esc(n.result) : ""}` : " · waiting for the next update"}</div></div>${n.done ? "" : `<button class="btn ghost small" data-rnrm="${esc(n.id)}">Remove</button>`}</div>`).join("")}</div>`;
@@ -685,7 +693,7 @@ function render() {
   window.scrollTo(0, y);
   if (id) { const el = document.getElementById(id); if (el) { if (val != null && el.value !== val && el.tagName !== "SELECT") el.value = val; el.focus(); try { if (selStart != null) el.setSelectionRange(selStart, selEnd); } catch (e) {} } }
   wire();
-  const counts = JSON.stringify({housekeeping: (D.decisions || []).length});
+  const counts = JSON.stringify({housekeeping: openQuestions().length});
   if (counts !== lastCounts) { lastCounts = counts; bridge("counts", JSON.parse(counts)); }
 }
 function addParse() {
@@ -825,7 +833,7 @@ function voiceMenu(btn) {
 /* ---------------- clicks ---------------- */
 document.addEventListener("click", e => {
   if (S.menu && !e.target.closest(".pop") && !e.target.closest("[data-menu],[data-vmenu]")) closeMenu();
-  const el = e.target.closest("button,a"); if (!el) return;
+  const el = e.target.closest("button,a,[data-topic]"); if (!el) return;
   const d = el.dataset;
   const href = el.getAttribute("href");
   if (el.tagName === "A" && (!href || href === "#")) e.preventDefault();
@@ -867,7 +875,10 @@ document.addEventListener("click", e => {
   else if (d.rnrm) { write({type: "run_note_remove", id: d.rnrm}).then(() => toast("Note removed")).catch(err => toast(err.message, null, null, true)); }
   else if (d.bridge) { bridge(d.bridge); }
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeMenu();
+  else if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-topic]")) { e.preventDefault(); e.target.click(); }
+});
 
 /* ---------------- from IBM Warble (the app) ---------------- */
 window.warbleGo = page => go(page);

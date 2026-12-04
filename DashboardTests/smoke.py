@@ -127,6 +127,17 @@ def main():
             if "Smoke test: send Sam the deck 📅 2026-12-11" not in f.read():
                 fail("the new action isn't in Actions.md", output)
         print("Added an action to Actions.md")
+
+        # An answered Housekeeping question stops counting as needing you straight away,
+        # although it stays in the queue until the next update applies it.
+        status, result = post("/api/answer", {"id": "dq-b2b2b2", "q": "Archive meeting notes older than 6 months?", "a": "No"})
+        if status != 200 or not result.get("ok"):
+            fail(f"answering a Housekeeping question failed: {result}", output)
+        status, raw = get("/snapshot")
+        answers = {d["id"]: d.get("answer") for d in json.loads(raw).get("decisions", [])}
+        if answers.get("dq-b2b2b2") != "No" or answers.get("dq-a1a1a1") is not None:
+            fail(f"the answer didn't come back with its question: {answers}", output)
+        print("Answered a Housekeeping question")
     finally:
         proc.terminate()
         try:

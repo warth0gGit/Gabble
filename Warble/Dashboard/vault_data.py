@@ -300,15 +300,31 @@ def questions():
 DQ_RE = re.compile(r"\s*🆔 (dq-[0-9a-f]{6})")
 
 
+DQ_ANS_RE = re.compile(r"\*\*A:\*\*\s*(.*?)\s*(?:\(answered on the dashboard\))?\s*🆔 (dq-[0-9a-f]{6})")
+
+
+def answered_questions():
+    """Answers given in Housekeeping that the next update hasn't applied yet: question id -> answer.
+    They're added to Daily/Decisions inbox.md; the question leaves the queue once a run applies it."""
+    out = {}
+    for line in read("Daily/Decisions inbox.md").splitlines():
+        m = DQ_ANS_RE.search(line)
+        if m and line.lstrip().startswith("- ["):
+            out[m.group(2)] = m.group(1).strip()
+    return out
+
+
 def decisions():
-    """Open questions in Daily/Decisions queue.md (written by decisions.py), oldest first."""
-    out = []
+    """Open questions in Daily/Decisions queue.md (written by decisions.py), oldest first. A question
+    you've already answered carries the answer ("answer"), so it no longer counts as needing you."""
+    out, answers = [], answered_questions()
     for line in read("Daily/Decisions queue.md").splitlines():
         m = DQ_RE.search(line)
         if not line.startswith("- [ ] Q: ") or not m:
             continue
         segs = DQ_RE.sub("", line[9:]).split(" · ")
-        d = {"id": m.group(1), "q": segs[0].strip(), "why": "", "suggest": None, "source": None, "sourceUrl": None, "added": None, "text": False}
+        d = {"id": m.group(1), "q": segs[0].strip(), "why": "", "suggest": None, "source": None, "sourceUrl": None, "added": None, "text": False,
+             "answer": answers.get(m.group(1))}
         for sg in segs[1:]:
             k, _, v = sg.partition(": ")
             v = v.strip()
