@@ -62,6 +62,12 @@ final class CallPanel {
         panel.orderOut(nil)
     }
 
+    /// Lets the card take typing straight away (a name box just opened),
+    /// without bringing Warble to the front.
+    func takeKeyboard() {
+        panel.makeKey()
+    }
+
     /// Stops the card taking typing (after "Who's this?" is answered), so
     /// keys go back to the call app's window.
     func giveUpKeyboard() {
@@ -120,6 +126,9 @@ struct CallPanelView: View {
     @EnvironmentObject private var calls: CallController
     let sizeRelay: SizeRelay
     @State private var whoName = ""
+    @State private var fixName = ""
+    @State private var hoveredChip: String?
+    @FocusState private var fixFieldFocused: Bool
     @State private var newFolder = ""
     @State private var callName = ""
 
@@ -136,6 +145,10 @@ struct CallPanelView: View {
         .environment(\.colorScheme, .dark)
         // Text half-typed for one voice must never name the next one.
         .onChange(of: calls.askingWho?.speakerID) { _, _ in whoName = "" }
+        .onChange(of: calls.fixing?.speakerID) { _, id in
+            fixName = ""
+            fixFieldFocused = id != nil
+        }
         .onGeometryChange(for: CGSize.self) { proxy in
             proxy.size
         } action: { size in
@@ -270,20 +283,15 @@ struct CallPanelView: View {
             .buttonStyle(.plain)
             .help("Stop transcribing and save the transcript")
         }
-        // Everyone on the call. Click whoever is talking; the click waits a few
-        // seconds for voice recognition to catch up (its chip is outlined till then).
+        // Everyone on the call. A wrong name? Click it and type or pick the
+        // right one (the box opens at once). Someone who isn't there? Hover
+        // their chip and click ✕.
         FlowLayout(spacing: 6) {
             ForEach(calls.liveSpeakers) { speaker in
-                if speaker.isYou || speaker.id == "others" || speaker.isNew || speaker.name.hasPrefix("Speaker ") {
+                if speaker.isYou || speaker.id == "others" || speaker.isNew {
                     SpeakerChip(speaker: speaker)
                 } else {
-                    Button {
-                        calls.moveCurrentSpeech(to: speaker.id)
-                    } label: {
-                        SpeakerChip(speaker: speaker, isPending: calls.pendingMove.map { $0.personID == speaker.id } ?? false)
-                    }
-                        .buttonStyle(.plain)
-                        .help("Click while \(speaker.name) is talking")
+                    nameChip(speaker)
                 }
             }
             if calls.liveSpeakers.contains(where: { !$0.isYou && $0.id != "others" }) {
@@ -303,8 +311,113 @@ struct CallPanelView: View {
                 .help("Someone not shown here is talking")
             }
         }
-        if let asking = calls.askingWho {
+        if let fix = calls.lastFix {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(WarbleColor.glow)
+                Text(fix.message).font(.plexCaption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 4)
+                Button("Undo") { calls.undoLastFix() }
+                    .buttonStyle(.plain)
+                    .font(.plexCaption.weight(.semibold))
+                    .foregroundStyle(WarbleColor.glow)
+                    .help("Put it back as it was")
+            }
+        }
+        if let fixing = calls.fixing {
+            fixBox(fixing)
+        } else if let asking = calls.askingWho {
             whosThis(asking)
+        }
+    }
+
+    /// A person's chip: click it to fix their name; hover for ✕ (not on this call).
+    @ViewBuilder
+    private func nameChip(_ speaker: CallController.LiveSpeaker) -> some View {
+        let named = !speaker.name.hasPrefix("Speaker ")
+        Button {
+            calls.startFixing(speaker.id)
+        } label: {
+            SpeakerChip(speaker: speaker, isPending: calls.fixing?.speakerID == speaker.id)
+        }
+        .buttonStyle(.plain)
+        .help(named ? "Wrong name? Click to fix it" : "Click to name them")
+        .onHover { inside in
+            if inside { hoveredChip = speaker.id } else if hoveredChip == speaker.id { hoveredChip = nil }
+        }
+        .overlay(alignment: .topTrailing) {
+            if named && hoveredChip == speaker.id {
+                Button {
+                    hoveredChip = nil
+                    calls.removeFromCall(speaker.id)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 15, height: 15)
+                        .background(Circle().fill(WarbleColor.surface))
+                        .overlay(Circle().strokeBorder(WarbleColor.line, lineWidth: 1))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .offset(x: 5, y: -5)
+                .help("\(speaker.fullName ?? speaker.name) isn't on this call")
+                .onHover { inside in if inside { hoveredChip = speaker.id } }
+            }
+        }
+    }
+
+    /// The name box for a chip you clicked: pick or type the right name.
+    /// Everything that voice said on this call is relabelled.
+    @ViewBuilder
+    private func fixBox(_ fixing: CallController.FixingVoice) -> some View {
+        Divider()
+        HStack(alignment: .firstTextBaseline) {
+            Text("Who's this?")
+                .font(.plexSubheadline.weight(.semibold))
+            Spacer()
+            Text("shown as \(fixing.shownAs)")
+                .font(.plexCaption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        if !fixing.suggestions.isEmpty {
+            FlowLayout(spacing: 6) {
+                ForEach(fixing.suggestions) { suggestion in
+                    Button {
+                        calls.fixName(with: suggestion)
+                    } label: {
+                        Text(suggestion.joins == nil ? suggestion.name : "Same as \(suggestion.name)")
+                            .font(.plexCaption.weight(.medium)).foregroundStyle(.primary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 8).fill(WarbleColor.surface))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(WarbleColor.line, lineWidth: 1))
+                            .contentShape(RoundedRectangle(cornerRadius: 8))
+                    }
+                    .buttonStyle(.plain)
+                    .help(suggestion.reason)
+                }
+            }
+        }
+        TextField("Type the right name, then Return", text: $fixName)
+            .textFieldStyle(.roundedBorder)
+            .focused($fixFieldFocused)
+            .onAppear { fixFieldFocused = true }
+            .onSubmit { calls.fixName(fixName) }
+            .onExitCommand { calls.cancelFixing() }
+        HStack {
+            if fixing.isNamed {
+                Button("Not on this call") { calls.removeFromCall(fixing.speakerID) }
+                    .buttonStyle(.plain)
+                    .font(.plexCaption)
+                    .foregroundStyle(CallPanelColor.amber)
+                    .help("Take \(fixing.shownAs) off this call; what they said is matched again to the people who are here")
+            }
+            Spacer()
+            Button("Cancel") { calls.cancelFixing() }
+                .buttonStyle(.plain)
+                .font(.plexCaption)
+                .foregroundStyle(.secondary)
         }
     }
 

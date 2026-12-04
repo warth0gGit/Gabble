@@ -118,6 +118,44 @@ final class CallController: ObservableObject {
         var learned: UUID?
     }
     @Published private(set) var lastNaming: Naming?
+    /// The chip whose name you're fixing: click a name and its box opens at once.
+    struct FixingVoice: Equatable {
+        var speakerID: String
+        /// What the chip says now ("Nishant", "Speaker 3").
+        var shownAs: String
+        /// Whether the chip has a name to take away ("Not on this call").
+        var isNamed: Bool
+        /// One-tap answers, best first, filled in a moment after it opens.
+        var suggestions: [NameSuggestion] = []
+    }
+    @Published private(set) var fixing: FixingVoice?
+    /// The last name you fixed or took off, so it can be undone.
+    struct NameFix: Equatable {
+        var id = UUID()
+        /// The name the chip had ("Nishant").
+        var oldName: String
+        /// The right name, or nil when you said they're not on the call.
+        var newName: String?
+        var voiceIDs: [String]
+        var previousNames: [String: String]
+        var previousConfidence: [String: NameConfidence]
+        var previousCheckedAt: [String: TimeInterval]
+        var previouslySkipped: Set<String>
+        var previouslyDeferred: Set<String>
+        var blockedBefore: Set<String>
+        /// What the card says, e.g. "Now Tarun" or "Nishant removed".
+        var message: String {
+            newName.map { "\(oldName) is now \($0)" } ?? "\(oldName) removed from this call"
+        }
+    }
+    @Published private(set) var lastFix: NameFix?
+    /// How long Undo shows after a fix.
+    static let fixUndoSeconds: TimeInterval = 30
+    private var fixUndoTimer: Task<Void, Never>?
+    /// Names you said are wrong on this call (lowercased). Warble doesn't put
+    /// them on anyone again during the call or when it's saved, unless you
+    /// give that name yourself.
+    private(set) var blockedNames: Set<String> = []
     /// What Warble learned from names you gave on this call, by name
     /// (lowercased), so a name corrected after the call can be taken back out.
     private var liveLearned: [String: [UUID]] = [:]
@@ -383,6 +421,10 @@ final class CallController: ObservableObject {
         nameConfidence = [:]
         lastNaming = nil
         undoneNamings = []
+        blockedNames = []
+        fixing = nil
+        lastFix = nil
+        fixUndoTimer?.cancel()
         deferredVoices = []
         askingPaused = false
         askTimeout?.cancel()
@@ -592,7 +634,12 @@ final class CallController: ObservableObject {
         let namedLive = Set(namesThisCall.filter { nameConfidence[$0.key] == .confirmed }.values.map { $0.lowercased() })
         let checked = voicesChecked
         let callDecisions = decisions
+        // Names you said were wrong stay off this call's transcript.
+        let blocked = blockedNames
         lastNaming = nil
+        fixing = nil
+        lastFix = nil
+        fixUndoTimer?.cancel()
         askTimeout?.cancel()
         recorder.onVoices = { segments in heard.splitter.add(segments) }
         recorder.onUpdate = nil
@@ -640,7 +687,7 @@ final class CallController: ObservableObject {
         var voicesHeard = heard.splitter.segments
         // Voices that only became clear at the end of the call get the same strict check.
         let talk = SpeakerAssigner.talkTime(voicesHeard)
-        let known = voices.voices
+        let known = Self.withoutBlocked(voices.voices, blocked)
         if !known.isEmpty || !names.isEmpty {
             // The people named on this call, so a leftover piece of their voice
             // joins them instead of being matched to someone from another call.
@@ -749,7 +796,7 @@ final class CallController: ObservableObject {
         let namesOnCall = Set(checkRows.compactMap { $0.name?.lowercased() })
         for index in checkRows.indices where checkRows[index].status == .unnamed || checkRows[index].status == .guess {
             guard let print = checkPrints[checkRows[index].id] else { continue }
-            let candidates = VoiceMatcher.candidates(print, known: voices.voices, limit: 3)
+            let candidates = VoiceMatcher.candidates(print, known: Self.withoutBlocked(voices.voices, blocked), limit: 3)
                 .filter { !namesOnCall.contains($0.name.lowercased()) || $0.name.caseInsensitiveCompare(checkRows[index].name ?? "") == .orderedSame }
             checkRows[index].suggestions = NameSuggestion.build(hint: nil, candidates: candidates, onCall: [])
         }
@@ -1099,7 +1146,7 @@ final class CallController: ObservableObject {
             namedAtCheck[id] = namedNow
             guard !voices.voices.isEmpty || !namesThisCall.isEmpty else { voicesChecked.insert(id); continue }
             voicesBeingChecked.insert(id)
-            let known = voices.voices
+            let known = Self.withoutBlocked(voices.voices, blockedNames)
             // A shaky guess mustn't attract other voices to its name.
             let named = namesThisCall.filter { nameConfidence[$0.key] != .tentative }
             let prints = splitter
@@ -1130,7 +1177,8 @@ final class CallController: ObservableObject {
                                  distance: guess?.distance, confidence: guess?.confidence)
                 // Only a sure match names a voice during the call. A "maybe" isn't
                 // shown as "Matt?"; it's the first one-tap answer in Who's this?.
-                if undecided, self.checkedAtTalk[id] != .infinity, let guess, guess.confidence != .tentative {
+                if undecided, self.checkedAtTalk[id] != .infinity, let guess, guess.confidence != .tentative,
+                   !self.blockedNames.contains(guess.name.lowercased()) {
                     self.dropGuesses(of: guess.name, except: [id])
                     self.namesThisCall[id] = guess.name
                     self.nameConfidence[id] = guess.confidence
@@ -1144,7 +1192,7 @@ final class CallController: ObservableObject {
     }
 
     private func askAboutNextUnknownVoice() {
-        guard isRecording, askingWho == nil, !askingPaused else { return }
+        guard isRecording, askingWho == nil, fixing == nil, !askingPaused else { return }
         let talk = SpeakerAssigner.talkTime(voiceSegments)
         let firstHeard = voiceSegments.map(\.speakerID).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         let unnamed = firstHeard.filter {
@@ -1172,7 +1220,9 @@ final class CallController: ObservableObject {
     /// a name heard said, the people on file it sounds most like, and (only
     /// when the voices really are close) someone already on this call.
     private func ask(about id: String, excluding excluded: String? = nil, byYou: Bool = true) {
-        let hint = nameHint(for: id).flatMap { $0.caseInsensitiveCompare(excluded ?? "") == .orderedSame ? nil : $0 }
+        let hint = nameHint(for: id).flatMap {
+            $0.caseInsensitiveCompare(excluded ?? "") == .orderedSame || blockedNames.contains($0.lowercased()) ? nil : $0
+        }
         logDecision("ask", voice: id, name: hint)
         askingWords = sample(for: id)
         askingWordsKey = "\(id)|\(transcript?.segments.count ?? 0)|\(voiceSegments.count)"
@@ -1182,7 +1232,7 @@ final class CallController: ObservableObject {
         let askedAt = askingWho?.askedAt
         guard let speakers = recorder?.speakers else { return }
         let prints = splitter
-        let known = voices.voices
+        let known = Self.withoutBlocked(voices.voices, blockedNames)
         let named = namesThisCall.filter { $0.key != id && nameConfidence[$0.key] != .tentative }
         Task { [weak self] in
             guard let embedding = await Self.fingerprint(id, prints, speakers) else { return }
@@ -1381,6 +1431,7 @@ final class CallController: ObservableObject {
             deferredVoices.remove(id)
         }
         dropGuesses(of: name, except: ids)
+        blockedNames.remove(name.lowercased())   // you gave this name yourself
         lastNaming = naming
         refreshLiveSpeakers()
         let namingID = naming.id
@@ -1456,6 +1507,237 @@ final class CallController: ObservableObject {
             skippedVoices.remove(latest)
             ask(about: latest, excluding: name)
         }
+        refreshLiveSpeakers()
+    }
+
+    // MARK: - Fixing a wrong name
+
+    /// The people on file, less any name you've said is wrong on this call. Pure, unit tested.
+    nonisolated static func withoutBlocked(_ known: [Voiceprint], _ blocked: Set<String>) -> [Voiceprint] {
+        blocked.isEmpty ? known : known.filter { !blocked.contains($0.name.lowercased()) }
+    }
+
+    /// The voices behind a chip: every voice with its name (the voice engine
+    /// can hear one person as several voices, and the chip shows them as one),
+    /// or just that voice when it has no name. Pure, unit tested.
+    nonisolated static func voicesShown(as chipID: String, names: [String: String]) -> [String] {
+        guard let name = names[chipID] else { return [chipID] }
+        return names.filter { $0.value.caseInsensitiveCompare(name) == .orderedSame }.map(\.key).sorted()
+    }
+
+    /// Click a name chip: its name box opens straight away. Nothing waits for
+    /// voice recognition, because the fix is about the chip, not about
+    /// whoever happens to be talking.
+    func startFixing(_ chipID: String) {
+        guard isRecording, !["you", "others", "more"].contains(chipID),
+              voiceSegments.contains(where: { $0.speakerID == chipID }) else { return }
+        // The voice already being asked about has its own box.
+        if askingWho?.speakerID == chipID { return }
+        if fixing?.speakerID == chipID { return cancelFixing() }   // a second click closes it
+        let shown = voiceName(chipID)
+        let isNamed = namesThisCall[chipID] != nil
+        // A different "Who's this?" steps aside, and comes back afterwards.
+        askTimeout?.cancel()
+        askingWho = nil
+        fixing = FixingVoice(speakerID: chipID, shownAs: shown, isNamed: isNamed)
+        logDecision("fix-open", voice: chipID, name: shown)
+        panel?.takeKeyboard()
+        // One-tap answers: a name heard said, people on file it sounds like,
+        // then people on this call ("Same person as Ann").
+        let ids = Self.voicesShown(as: chipID, names: namesThisCall)
+        let latest = voiceSegments.last { ids.contains($0.speakerID) }?.speakerID ?? chipID
+        let unwanted = blockedNames.union([shown.lowercased()])
+        let hint = nameHint(for: latest).flatMap { unwanted.contains($0.lowercased()) ? nil : $0 }
+        fixing?.suggestions = NameSuggestion.build(hint: hint, candidates: [], onCall: [])
+        guard let speakers = recorder?.speakers else { return }
+        let prints = splitter
+        let known = Self.withoutBlocked(voices.voices, blockedNames)
+        let others = namesThisCall.filter { !ids.contains($0.key) && nameConfidence[$0.key] != .tentative }
+        Task { [weak self] in
+            guard let embedding = await Self.fingerprint(latest, prints, speakers) else { return }
+            let whole = prints.callPrint(for: latest, atLeast: 2) ?? embedding
+            var onCall: [(name: String, voiceID: String, distance: Float)] = []
+            for (otherID, name) in others {
+                if let other = await Self.fingerprint(otherID, prints, speakers) {
+                    onCall.append((name, otherID, VoiceMatcher.distance(embedding, other)))
+                }
+            }
+            let onCallNames = Set(others.values.map { $0.lowercased() })
+            let candidates = VoiceMatcher.candidates(whole, known: known, limit: 3).filter {
+                !onCallNames.contains($0.name.lowercased()) && !unwanted.contains($0.name.lowercased())
+            }
+            let close = onCall.filter { $0.distance <= VoiceMatcher.candidateDistance && !unwanted.contains($0.name.lowercased()) }
+            guard let self, self.fixing?.speakerID == chipID else { return }
+            // At most two from file, so someone on the call can show too.
+            self.fixing?.suggestions = NameSuggestion.build(hint: hint, candidates: Array(candidates.prefix(2)),
+                                                            onCall: close)
+        }
+    }
+
+    /// Esc or Cancel on the name box.
+    func cancelFixing() {
+        guard fixing != nil else { return }
+        fixing = nil
+        returnKeyboard()
+        askAboutNextUnknownVoice()
+    }
+
+    /// The right name for the chip in the name box. Everything its voice said
+    /// on this call, before and after now, becomes theirs (live, in the saved
+    /// transcript and in the summary), and the wrong name isn't used again
+    /// on this call. Nothing is learned until the call is saved.
+    func fixName(_ name: String) {
+        guard let fix = fixing else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        fixing = nil
+        rename(fix.speakerID, to: trimmed)
+        returnKeyboard()
+    }
+
+    /// A one-tap answer in the name box ("Tarun", "Same person as Ann").
+    func fixName(with suggestion: NameSuggestion) {
+        fixName(suggestion.joins.flatMap { namesThisCall[$0] } ?? suggestion.name)
+    }
+
+    private func rename(_ chipID: String, to name: String) {
+        guard isRecording else { return }
+        let ids = Self.voicesShown(as: chipID, names: namesThisCall)
+        let old = namesThisCall[chipID]
+        if let old, old.caseInsensitiveCompare(name) == .orderedSame, nameConfidence[chipID] == .confirmed { return }
+        var record = beginFix(ids, oldName: old ?? voiceName(chipID))
+        record.newName = name
+        for id in ids {
+            logDecision("fixed", voice: id, name: name, confidence: .confirmed)
+            namesThisCall[id] = name
+            nameConfidence[id] = .confirmed
+            skippedVoices.remove(id)
+            deferredVoices.remove(id)
+            voicesChecked.insert(id)
+            checkedAtTalk[id] = .infinity   // you said who it is; no second-guessing
+        }
+        if let old, old.caseInsensitiveCompare(name) != .orderedSame { block(old) }
+        blockedNames.remove(name.lowercased())   // you gave this name yourself
+        dropGuesses(of: name, except: ids)
+        finishFix(record)
+    }
+
+    /// ✕ on a chip, or "Not on this call": that name comes off the call. Each
+    /// of its voices is compared again with the people who are on the call
+    /// (and on file, less that name) and goes to whoever it clearly sounds
+    /// like. Anything still unclear is "Speaker 3", named in the after-call
+    /// check, never under the removed name.
+    func removeFromCall(_ chipID: String) {
+        guard isRecording, let old = namesThisCall[chipID] else { return }
+        if fixing != nil {
+            fixing = nil
+            returnKeyboard()
+        }
+        let ids = Self.voicesShown(as: chipID, names: namesThisCall)
+        let record = beginFix(ids, oldName: old)
+        let talk = SpeakerAssigner.talkTime(voiceSegments)
+        for id in ids {
+            logDecision("removed", voice: id, name: old)
+            namesThisCall[id] = nil
+            nameConfidence[id] = nil
+            // Named after the call, not asked about now.
+            skippedVoices.insert(id)
+            deferredVoices.insert(id)
+            voicesChecked.insert(id)
+            // Checked again as they say more (without the removed name).
+            checkedAtTalk[id] = talk[id] ?? 0
+            if askingWho?.speakerID == id {
+                askingWho = nil
+                askTimeout?.cancel()
+            }
+        }
+        block(old)
+        finishFix(record)
+        rematch(ids)
+    }
+
+    /// Takes a name off this call for good: not guessed again, and what
+    /// Warble learned of that name from this call's voices is taken back out.
+    private func block(_ name: String) {
+        blockedNames.insert(name.lowercased())
+        for label in liveLearned[name.lowercased()] ?? [] { voices.unlearn(label) }
+        liveLearned[name.lowercased()] = nil
+    }
+
+    private func beginFix(_ ids: [String], oldName: String) -> NameFix {
+        var record = NameFix(oldName: oldName, newName: nil, voiceIDs: ids, previousNames: [:], previousConfidence: [:],
+                             previousCheckedAt: [:], previouslySkipped: skippedVoices.intersection(ids),
+                             previouslyDeferred: deferredVoices.intersection(ids), blockedBefore: blockedNames)
+        for id in ids {
+            record.previousNames[id] = namesThisCall[id]
+            record.previousConfidence[id] = nameConfidence[id]
+            record.previousCheckedAt[id] = checkedAtTalk[id]
+        }
+        return record
+    }
+
+    private func finishFix(_ record: NameFix) {
+        lastNaming = nil
+        lastFix = record
+        fixUndoTimer?.cancel()
+        fixUndoTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.fixUndoSeconds))
+            guard !Task.isCancelled, let self, self.lastFix?.id == record.id else { return }
+            self.lastFix = nil
+        }
+        refreshLiveSpeakers()
+        askAboutNextUnknownVoice()
+    }
+
+    /// Compares removed voices again with the people on the call and on file.
+    private func rematch(_ ids: [String]) {
+        guard let speakers = recorder?.speakers else { return }
+        let prints = splitter
+        let known = Self.withoutBlocked(voices.voices, blockedNames)
+        let named = namesThisCall.filter { !ids.contains($0.key) && nameConfidence[$0.key] != .tentative }
+        let thisCall = recordingStarted
+        Task { [weak self] in
+            var onCall: [Voiceprint] = []
+            for (otherID, name) in named {
+                if let other = await Self.fingerprint(otherID, prints, speakers) {
+                    onCall.append(Voiceprint(name: name, embedding: other))
+                }
+            }
+            var found: [String: VoiceGuess] = [:]
+            for id in ids {
+                guard let embedding = await Self.fingerprint(id, prints, speakers) else { continue }
+                let wholeCall = prints.callPrint(for: id, atLeast: 2)
+                if let guess = VoiceMatcher.guessInCall(embedding, onCall: onCall, saved: known, heard: wholeCall),
+                   guess.confidence != .tentative {
+                    found[id] = guess
+                }
+            }
+            // A voice named meanwhile (or put back by Undo) keeps that name.
+            guard let self, self.isRecording, self.recordingStarted == thisCall else { return }
+            for (id, guess) in found where self.namesThisCall[id] == nil && !self.blockedNames.contains(guess.name.lowercased()) {
+                self.logDecision("rematched", voice: id, name: guess.name, distance: guess.distance, confidence: guess.confidence)
+                self.namesThisCall[id] = guess.name
+                self.nameConfidence[id] = guess.confidence
+                self.deferredVoices.remove(id)
+            }
+            self.refreshLiveSpeakers()
+        }
+    }
+
+    /// Undo on the card: the last fix is put back as it was.
+    func undoLastFix() {
+        guard let fix = lastFix else { return }
+        lastFix = nil
+        fixUndoTimer?.cancel()
+        for id in fix.voiceIDs {
+            logDecision("fix-undone", voice: id, name: fix.oldName)
+            namesThisCall[id] = fix.previousNames[id]
+            nameConfidence[id] = fix.previousConfidence[id]
+            checkedAtTalk[id] = fix.previousCheckedAt[id]
+            if fix.previouslySkipped.contains(id) { skippedVoices.insert(id) } else { skippedVoices.remove(id) }
+            if fix.previouslyDeferred.contains(id) { deferredVoices.insert(id) } else { deferredVoices.remove(id) }
+        }
+        blockedNames = fix.blockedBefore
         refreshLiveSpeakers()
     }
 

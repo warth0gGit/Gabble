@@ -165,3 +165,23 @@ final class SpeakerCheckTests: XCTestCase {
         XCTAssertEqual(rows.map(\.status), [.recognised, .recognised, .unnamed])
     }
 }
+
+/// Fixing a wrong name on the live card (click the chip, or ✕).
+final class NameFixTests: XCTestCase {
+    func testFixingAChipRenamesEveryVoiceWithThatName() {
+        // The voice engine heard Tarun as two voices, both recognised as Nishant.
+        let names = ["S2": "Nishant", "S4": "nishant", "S3": "Ann"]
+        XCTAssertEqual(CallController.voicesShown(as: "S2", names: names), ["S2", "S4"])
+        XCTAssertEqual(CallController.voicesShown(as: "S3", names: names), ["S3"])
+    }
+
+    func testAnUnnamedChipIsJustThatVoice() {
+        XCTAssertEqual(CallController.voicesShown(as: "S5", names: ["S2": "Nishant"]), ["S5"])
+    }
+
+    func testARemovedNameIsNotMatchedAgain() {
+        let known = [Voiceprint(name: "Nishant", embedding: [1, 0]), Voiceprint(name: "Tarun", embedding: [0, 1])]
+        XCTAssertEqual(CallController.withoutBlocked(known, ["nishant"]).map(\.name), ["Tarun"])
+        XCTAssertEqual(CallController.withoutBlocked(known, []).map(\.name), ["Nishant", "Tarun"])
+    }
+}
