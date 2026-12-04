@@ -357,9 +357,17 @@ final class ChipNameTests: XCTestCase {
     }
 
     func testABigCallShowsEveryoneSoNoOneIsHidden() {
-        let voices = (1...7).map { VoiceSegment(speakerID: "S\($0)", start: Double($0 * 10), end: Double($0 * 10 + 7)) }
-        let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
-                                               voices: voices, asking: nil, name: { "Person \($0)" })
-        XCTAssertEqual(list.map(\.id), ["you", "S1", "S2", "S3", "S4", "S5", "S6", "S7"])
+        // Spelled out: the short form took the compiler too long to type-check.
+        var voices: [VoiceSegment] = []
+        for i in 1...7 {
+            let start = TimeInterval(i * 10)
+            voices.append(VoiceSegment(speakerID: "S" + String(i), start: start, end: start + 7))
+        }
+        let name: (String) -> String = { id in "Person " + id }
+        let list: [CallController.LiveSpeaker] = CallController.liveSpeakers(
+            meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
+            voices: voices, asking: nil, name: name)
+        let ids: [String] = list.map { $0.id }
+        XCTAssertEqual(ids, ["you", "S1", "S2", "S3", "S4", "S5", "S6", "S7"])
     }
 }
