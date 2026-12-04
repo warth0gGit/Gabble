@@ -333,7 +333,7 @@ struct CallPanelView: View {
     /// A person's chip: click it to fix their name; hover for ✕ (not on this call).
     @ViewBuilder
     private func nameChip(_ speaker: CallController.LiveSpeaker) -> some View {
-        let named = !speaker.name.hasPrefix("Speaker ")
+        let named = !speaker.name.hasPrefix("Speaker ") && speaker.name != CallController.analyzingLabel
         Button {
             calls.startFixing(speaker.id)
         } label: {

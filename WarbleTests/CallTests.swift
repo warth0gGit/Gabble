@@ -118,8 +118,17 @@ final class LiveSpeakerTests: XCTestCase {
     func testBeforeVoicesAreKnownShowsYouAndOthers() {
         let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
                                                voices: [], asking: nil, name: { $0 })
-        XCTAssertEqual(list.map(\.name), ["You", "Others"])
+        XCTAssertEqual(list.map(\.name), ["You", "Analyzing\u{2026}"])
         XCTAssertEqual(list.map(\.isSpeaking), [false, true])
+    }
+
+    func testAVoiceStillBeingCheckedSaysAnalyzing() {
+        let voices = [voice("S1", 0, 7), voice("S2", 7, 14)]
+        let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
+                                               voices: voices, asking: nil, name: { $0 == "S1" ? "Sarah" : "Speaker 2" },
+                                               analyzing: ["S2"])
+        XCTAssertEqual(list.map(\.name), ["You", "Sarah", "Analyzing\u{2026}"])
+        XCTAssertEqual(list.last?.isSpeaking, true)
     }
 
     func testLatestVoiceLightsUpAndShortBlipsAreHidden() {

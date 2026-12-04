@@ -572,7 +572,7 @@ final class CallController: ObservableObject {
             meLevel: recorder.meMeter.level, meThreshold: recorder.meMeter.threshold,
             othersTalking: recorder.othersMeter.isSpeaking(),
             voices: voiceSegments, asking: askingWho?.speakerID, name: { [self] in voiceName($0) },
-            confidence: nameConfidence)
+            confidence: nameConfidence, analyzing: analyzingVoices)
         if updated != liveSpeakers { liveSpeakers = updated }
         // Who's this? shows what they're saying now, not what they said when it opened.
         if let asking = askingWho {
@@ -593,6 +593,15 @@ final class CallController: ObservableObject {
 
     /// What the voice in Who's this? has said most recently, kept current.
     @Published private(set) var askingWords = ""
+
+    /// Voices Warble hasn't finished comparing with the people it knows:
+    /// their chip says "Analyzing…" until it becomes a name or "Who's this?".
+    private var analyzingVoices: Set<String> {
+        Set(voiceSegments.map(\.speakerID)).filter {
+            namesThisCall[$0] == nil && !skippedVoices.contains($0)
+                && (!voicesChecked.contains($0) || voicesBeingChecked.contains($0))
+        }
+    }
     private var askingWordsKey = ""
 
     /// Names (lowercased) that two clearly different voices share on this
@@ -627,7 +636,8 @@ final class CallController: ObservableObject {
                              voices: [VoiceSegment], asking: String?,
                              name: (String) -> String,
                              confidence: [String: NameConfidence] = [:],
-                             conflicted: Set<String> = []) -> [LiveSpeaker] {
+                             conflicted: Set<String> = [],
+                             analyzing: Set<String> = []) -> [LiveSpeaker] {
         let youTalking = meTalking && !(othersTalking && meLevel < meThreshold * 3)
         var list = [LiveSpeaker(id: "you", name: "You", isYou: true, isSpeaking: youTalking)]
         // In the order each voice first had a chip (`VoiceSplitter.onShowSeconds` of talk), so a
@@ -641,7 +651,8 @@ final class CallController: ObservableObject {
         }
         if let asking, !order.contains(asking), voices.contains(where: { $0.speakerID == asking }) { order.append(asking) }
         guard !order.isEmpty else {
-            list.append(LiveSpeaker(id: "others", name: "Others", isSpeaking: othersTalking))
+            // Nobody on the other side has said enough yet to know who they are.
+            list.append(LiveSpeaker(id: "others", name: Self.analyzingLabel, isSpeaking: othersTalking))
             return list
         }
         // The voice heard most recently. While that's someone not on show yet
@@ -660,7 +671,8 @@ final class CallController: ObservableObject {
         let latestName = latest.map(name)
         let short = chipNames(order.map(name))
         for id in shown {
-            let full = name(id)
+            // Not compared with the people Warble knows yet: a name or "Who's this?" follows.
+            let full = analyzing.contains(id) && id != asking && name(id).hasPrefix("Speaker ") ? analyzingLabel : name(id)
             let sameName = order.filter { $0 != asking && name($0).lowercased() == full.lowercased() }
             list.append(LiveSpeaker(id: id, name: id == asking ? "New voice" : short[full] ?? full,
                                     isNew: id == asking,
@@ -671,6 +683,9 @@ final class CallController: ObservableObject {
         }
         return list
     }
+
+    /// The chip for someone Warble is still working out.
+    static let analyzingLabel = "Analyzing\u{2026}"
 
     /// First names for the chips ("Jala"), with a surname initial when two
     /// people share a first name ("Jonathan Y", "Jonathan S"). Labels like
