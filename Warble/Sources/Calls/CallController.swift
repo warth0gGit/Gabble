@@ -77,6 +77,11 @@ final class CallController: ObservableObject {
     private var meeting: MeetingInfo?
     /// The saved call waiting to be filed (or re-filed).
     private var lastSaved: (url: URL, transcript: CallTranscript, features: CallFeatures)?
+    /// The last saved call's recordings folder, and the voice recordings
+    /// Warble learned from it, for "Discard" on the saved card.
+    private var lastSavedLeftovers: (recordings: URL, learned: [UUID])?
+    /// "Discard" pressed while this save (its token) was still running.
+    private var discardWhileSaving: UUID?
 
     /// A voice Warble doesn't know yet, waiting for "Who is talking?".
     struct UnknownVoice: Equatable {
@@ -359,6 +364,9 @@ final class CallController: ObservableObject {
     func discardRecording() {
         guard isRecording, let recorder else { return }
         recorder.log.note("discarded: nothing of this call is kept")
+        // Nor what Warble learned from voices you named on it.
+        for label in Set(liveLearned.values.flatMap { $0 }) { voices.unlearn(label) }
+        liveLearned = [:]
         recorder.onVoices = nil
         recorder.onUpdate = nil
         self.recorder = nil
@@ -390,6 +398,53 @@ final class CallController: ObservableObject {
             _ = await recorder.stop()
             try? FileManager.default.removeItem(at: folder)
         }
+    }
+
+    /// "Discard" after Stop, on the saving, "Check who spoke", filing or
+    /// saved card: the call's transcript and recordings go to the Trash
+    /// (so it can still be got back), it isn't filed or summarised, and
+    /// what Warble learned from its voices is taken back out.
+    func discardSavedCall() {
+        switch state {
+        case .saving:
+            guard let token = savingCall else { return }
+            // The save is mid-way; it sees this at its next step and keeps nothing.
+            discardWhileSaving = token
+            savingCall = nil
+            savingStep = nil
+            state = .idle
+            updatePanel()
+        case .saved, .filing:
+            guard let saved = lastSaved else { return }
+            hideTask?.cancel()
+            heldSummaryTask?.cancel()
+            heldSummaryTask = nil
+            heldSummary = nil
+            checkChangedAfterSummary = false
+            speakerCheck = nil
+            let leftovers = lastSavedLeftovers
+            lastSaved = nil
+            lastSavedLeftovers = nil
+            transcript = nil
+            savedStats = nil
+            state = .idle
+            throwAway(recordings: leftovers?.recordings, note: saved.url, learned: leftovers?.learned ?? [], log: nil)
+            updatePanel()
+        default:
+            break
+        }
+    }
+
+    /// Moves a discarded call's note and recordings to the Trash and takes
+    /// back out what Warble learned from it.
+    private func throwAway(recordings: URL?, note: URL?, learned: [UUID], log: CallLog?) {
+        log?.note("discarded after Stop: transcript and recordings moved to the Trash")
+        for label in Set(learned) { voices.unlearn(label) }
+        // The note may have been filed somewhere else since it was saved.
+        if let note, let current = locate(note) {
+            try? FileManager.default.trashItem(at: current, resultingItemURL: nil)
+        }
+        if let recordings { try? FileManager.default.trashItem(at: recordings, resultingItemURL: nil) }
     }
 
     /// "Next call": you've moved on to another call without Warble noticing
@@ -854,6 +909,7 @@ final class CallController: ObservableObject {
         recorder.onVoices = { segments in heard.splitter.add(segments) }
         recorder.onUpdate = nil
         let callMeeting = meeting
+        let learnedOnCall = liveLearned.values.flatMap { $0 }
         meeting = nil
         askingWho = nil
         recordingStarted = nil
@@ -869,6 +925,13 @@ final class CallController: ObservableObject {
         savingCall = token
         // Whether the card is still showing this call's save (not a newer call).
         var shownHere: Bool { state == .saving && savingCall == token }
+        // "Discard" on the saving card: nothing of this call is kept.
+        var discarded: Bool { discardWhileSaving == token }
+        // What Warble learned from this call's voices, to take back out on discard.
+        var learnedFromCall: [UUID] {
+            // A newer call started meanwhile has its own learning; only what was learned by Stop counts then.
+            self.recorder == nil ? Array(Set(learnedOnCall + liveLearned.values.flatMap { $0 })) : learnedOnCall
+        }
         if let app = startAfterHandoff {
             // "Next call": the new recording starts once this one has let go of the microphone.
             startAfterHandoff = nil
@@ -1047,6 +1110,9 @@ final class CallController: ObservableObject {
         // until you say which voice is them.
         let finalTalk = SpeakerAssigner.talkTime(voicesHeard)
         let sharedNames = SpeakerCheck.sharedNames(order: Array(finalTalk.keys), names: names, prints: checkPrints)
+        guard !discarded else {
+            return throwAway(recordings: recorder.folder, note: nil, learned: learnedFromCall, log: recorder.log)
+        }
         var learned = Set<String>()
         var learnedAtSave: [String: UUID] = [:]
         for id in names.keys.sorted(by: { (finalTalk[$0] ?? 0) > (finalTalk[$1] ?? 0) }) {
@@ -1096,6 +1162,7 @@ final class CallController: ObservableObject {
                            learnedLive: liveLearned, savedNames: names)
             : nil
         guard !finished.segments.isEmpty else {
+            if discarded { return throwAway(recordings: recorder.folder, note: nil, learned: learnedFromCall, log: recorder.log) }
             if shownHere {
                 transcript = finished
                 savingStep = nil
@@ -1106,6 +1173,10 @@ final class CallController: ObservableObject {
             return
         }
         await showStep(.saving, for: token)
+        guard !discarded else {
+            return throwAway(recordings: recorder.folder, note: nil, learned: learnedFromCall + learnedAtSave.values,
+                             log: recorder.log)
+        }
         let features = CallFeatures(seriesID: finished.meeting?.seriesID, meetingTitle: finished.meeting?.title,
                                     people: finished.people, date: finished.started)
         let sure = filing.autoFolder(for: features)
@@ -1132,11 +1203,16 @@ final class CallController: ObservableObject {
                 return
             }
             await showStep(nil, for: token)
+            guard !discarded else {
+                return throwAway(recordings: recorder.folder, note: url, learned: learnedFromCall + learnedAtSave.values,
+                                 log: recorder.log)
+            }
             guard shownHere else {
                 if wantsSummary { summarise(finished, savedAt: url) }
                 return
             }
             lastSaved = (url, finished, features)
+            lastSavedLeftovers = (recorder.folder, learnedFromCall + learnedAtSave.values)
             transcript = finished
             savedStats = stats
             if var check {
@@ -1878,18 +1954,52 @@ final class CallController: ObservableObject {
     /// on this call, before and after now, becomes theirs (live, in the saved
     /// transcript and in the summary), and the wrong name isn't used again
     /// on this call. Nothing is learned until the call is saved.
-    func fixName(_ name: String) {
+    /// - `justNow`: "Just what's said now": two people got lumped under one
+    ///   name. Only the latest turn becomes `name`; what was said before
+    ///   keeps the chip's name, and that name isn't blocked.
+    func fixName(_ name: String, justNow: Bool = false) {
         guard let fix = fixing else { return }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         fixing = nil
-        rename(fix.speakerID, to: trimmed)
+        if justNow {
+            renameLatestTurn(fix.speakerID, to: trimmed, shownAs: fix.shownAs)
+        } else {
+            rename(fix.speakerID, to: trimmed)
+        }
         returnKeyboard()
     }
 
     /// A one-tap answer in the name box ("Tarun", "Same person as Ann").
-    func fixName(with suggestion: NameSuggestion) {
-        fixName(suggestion.joins.flatMap { namesThisCall[$0] } ?? suggestion.name)
+    func fixName(with suggestion: NameSuggestion, justNow: Bool = false) {
+        fixName(suggestion.joins.flatMap { namesThisCall[$0] } ?? suggestion.name, justNow: justNow)
+    }
+
+    /// "Just what's said now": the chip's latest turn becomes a voice of its
+    /// own named `name` (this replaces the old "+ New" button). Undo gives
+    /// that turn back no name, and Warble asks who it is.
+    private func renameLatestTurn(_ chipID: String, to name: String, shownAs: String) {
+        guard isRecording else { return }
+        let ids = Self.voicesShown(as: chipID, names: namesThisCall)
+        let latest = voiceSegments.last { ids.contains($0.speakerID) }?.speakerID ?? chipID
+        guard let split = splitter.splitRecent(of: latest) else {
+            // Too little to split off (one short turn): it's all that voice said.
+            logDecision("fix-now-unsplit", voice: latest, name: name)
+            rename(chipID, to: name)
+            return
+        }
+        var record = beginFix([split], oldName: shownAs)
+        record.newName = name
+        logDecision("fixed-now", voice: split, name: name, confidence: .confirmed)
+        namesThisCall[split] = name
+        nameConfidence[split] = .confirmed
+        skippedVoices.remove(split)
+        deferredVoices.remove(split)
+        voicesChecked.insert(split)
+        checkedAtTalk[split] = .infinity   // you said who it is; no second-guessing
+        blockedNames.remove(name.lowercased())
+        dropGuesses(of: name, except: [split])
+        finishFix(record)
     }
 
     private func rename(_ chipID: String, to name: String) {

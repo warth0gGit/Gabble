@@ -20,6 +20,29 @@ final class CallPanel {
     /// A borderless panel that can still take typing (for "Who's this?").
     private final class TypingPanel: NSPanel {
         override var canBecomeKey: Bool { true }
+        /// A double-click on the card (not in a text box).
+        var onDoubleClick: (() -> Void)?
+
+        // Done here, not as a SwiftUI gesture: a gesture on the card's
+        // background would stop it being dragged.
+        override func sendEvent(_ event: NSEvent) {
+            if event.type == .leftMouseDown, event.clickCount == 2, let onDoubleClick, !inTextBox(event) {
+                onDoubleClick()
+            }
+            super.sendEvent(event)
+        }
+
+        /// Double-clicking a word in a name box selects it; it never shrinks the card.
+        private func inTextBox(_ event: NSEvent) -> Bool {
+            guard let content = contentView else { return false }
+            let point = content.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+            var view = content.hitTest(point)
+            while let current = view, current !== content {
+                if current is NSText || current is NSTextField { return true }
+                view = current.superview
+            }
+            return false
+        }
     }
 
     init(controller: CallController) {
@@ -46,6 +69,11 @@ final class CallPanel {
         panel.appearance = NSAppearance(named: .darkAqua)  // floating panels always stay dark
         panel.contentView = host
         relay.onChange = { [weak self] newSize in self?.resize(to: newSize) }
+        // Double-click the card to minimize it to the pill (only during a call; click the pill to bring it back).
+        (panel as? TypingPanel)?.onDoubleClick = { [weak controller] in
+            guard let controller, controller.isRecording, !controller.panelMinimized else { return }
+            controller.panelMinimized = true
+        }
         moveObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didMoveNotification, object: panel, queue: .main
         ) { [weak self] _ in
@@ -120,6 +148,53 @@ final class SizeRelay {
 
 enum CallPanelColor {
     static let amber = Color(red: 0xF5 / 255, green: 0xB8 / 255, blue: 0x4B / 255)
+    static let red = Color(red: 0xFA / 255, green: 0x4D / 255, blue: 0x56 / 255)
+}
+
+/// A tooltip that shows after a third of a second (the Mac's own wait about
+/// a second). Drawn inside the card, above or below the button.
+struct QuickTip: ViewModifier {
+    let text: String
+    var above: Bool
+    var edge: HorizontalAlignment
+    @State private var hovering = false
+    @State private var shown = false
+    static let delay: Duration = .milliseconds(300)
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { inside in
+                hovering = inside
+                guard inside else { return shown = false }
+                Task { @MainActor in
+                    try? await Task.sleep(for: Self.delay)
+                    if hovering { withAnimation(.easeOut(duration: 0.1)) { shown = true } }
+                }
+            }
+            .overlay(alignment: Alignment(horizontal: edge, vertical: above ? .top : .bottom)) {
+                if shown {
+                    Text(text)
+                        .font(.plexCaption.weight(.medium))
+                        .foregroundStyle(Color.black)
+                        .fixedSize()
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 4).fill(Color(white: 0.96)))
+                        .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                        .alignmentGuide(above ? VerticalAlignment.top : VerticalAlignment.bottom) { d in
+                            above ? d[.bottom] + 6 : d[.top] - 6
+                        }
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                }
+            }
+    }
+}
+
+extension View {
+    func quickTip(_ text: String, above: Bool, edge: HorizontalAlignment) -> some View {
+        modifier(QuickTip(text: text, above: above, edge: edge))
+    }
 }
 
 struct CallPanelView: View {
@@ -128,6 +203,10 @@ struct CallPanelView: View {
     @State private var whoName = ""
     @State private var fixName = ""
     @State private var confirmDiscard = false
+    /// The pointer is over the card: "New call started" and "Discard" show along the bottom.
+    @State private var cardHovered = false
+    /// "Just what's said now" in the name box (two people under one name).
+    @State private var fixJustNow = false
     @State private var hoveredChip: String?
     @FocusState private var fixFieldFocused: Bool
     @State private var newFolder = ""
@@ -148,8 +227,11 @@ struct CallPanelView: View {
         .onChange(of: calls.askingWho?.speakerID) { _, _ in whoName = "" }
         // A discard question belongs to the call it was asked on.
         .onChange(of: calls.recordingStarted) { _, _ in confirmDiscard = false }
+        .onChange(of: calls.isRecording) { _, _ in confirmDiscard = false }
+        .onChange(of: calls.state == .idle) { _, idle in if idle { confirmDiscard = false } }
         .onChange(of: calls.fixing?.speakerID) { _, id in
             fixName = ""
+            fixJustNow = false
             fixFieldFocused = id != nil
         }
         .onGeometryChange(for: CGSize.self) { proxy in
@@ -172,11 +254,89 @@ struct CallPanelView: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 10) {
             content
+            footer
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.black, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(WarbleColor.green.opacity(0.25), lineWidth: 1))
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.15)) { cardHovered = inside }
+        }
+    }
+
+    // MARK: - Along the bottom, on hover
+
+    /// What "Discard" means on the card now: during the call, stop and keep
+    /// nothing; after Stop, throw the saved call away.
+    private enum DiscardKind { case recording, saved }
+
+    private var discardKind: DiscardKind? {
+        switch calls.state {
+        case .recording: return .recording
+        case .saving, .saved, .filing: return .saved
+        case .asking, .idle: return nil
+        }
+    }
+
+    /// Only Stop sits at the top right (nothing that looks like the Mac's
+    /// window buttons). Point at the card and "New call started" and
+    /// "Discard" show along the bottom; "Discard" asks once first.
+    @ViewBuilder
+    private var footer: some View {
+        if let kind = discardKind {
+            if confirmDiscard {
+                Divider()
+                Text(kind == .recording
+                     ? "Discard this recording? Nothing of it will be kept: no transcript, no note, no audio."
+                     : "Discard this call? The transcript and audio go to the Trash, and it won't be filed or summarized.")
+                    .font(.plexCaption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button(kind == .recording ? "Keep recording" : "Keep it") { confirmDiscard = false }
+                        .keyboardShortcut(.cancelAction)
+                    Spacer()
+                    Button("Discard", role: .destructive) {
+                        confirmDiscard = false
+                        if kind == .recording { calls.discardRecording() } else { calls.discardSavedCall() }
+                    }
+                }
+            } else if cardHovered {
+                Divider()
+                HStack(spacing: 8) {
+                    if case .recording(let appName) = calls.state, appName != CallApp.manual.name {
+                        footerButton("New call started", systemImage: "plus", color: WarbleColor.green,
+                                     tip: "Split here and start a new transcript", tipEdge: .leading) {
+                            calls.startNextCall()
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    footerButton("Discard", systemImage: "trash", color: CallPanelColor.red,
+                                 tip: kind == .recording ? "Stop and keep nothing" : "Throw this call away",
+                                 tipEdge: .trailing) {
+                        confirmDiscard = true
+                    }
+                }
+                .transition(.opacity)
+            }
+        }
+    }
+
+    private func footerButton(_ title: String, systemImage: String, color: Color, tip: String,
+                              tipEdge: HorizontalAlignment, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage).font(.system(size: 10, weight: .semibold))
+                Text(title).font(.plexCaption.weight(.medium))
+            }
+            .foregroundStyle(color)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .quickTip(tip, above: true, edge: tipEdge)
     }
 
     @ViewBuilder
@@ -241,44 +401,6 @@ struct CallPanelView: View {
             Spacer(minLength: 4)
             ElapsedTime(since: calls.recordingStarted)
             Button {
-                calls.panelMinimized = true
-            } label: {
-                Image(systemName: "minus").font(.plexCaption.weight(.bold)).frame(width: 22, height: 22)
-                    // Without this only the thin dash itself takes the click, and a
-                    // click beside it drags the card instead.
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Shrink to a small pill")
-            Button {
-                confirmDiscard = true
-            } label: {
-                Image(systemName: "trash").font(.plexCaption).frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
-            .help("Discard: stop and keep nothing of this call")
-            if appName != CallApp.manual.name {
-                Button {
-                    calls.startNextCall()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: "forward.end.fill").font(.system(size: 7, weight: .bold))
-                        Text("New call started").font(.plexCaption.weight(.medium))
-                    }
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .foregroundStyle(.primary)
-                    .background(Capsule().fill(WarbleColor.surface))
-                    .overlay(Capsule().strokeBorder(WarbleColor.line, lineWidth: 1))
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help("You've moved on to another call: Warble finds where it really started, saves the last call up to there and carries on with the new one")
-            }
-            Button {
                 calls.stopRecording()
             } label: {
                 HStack(spacing: 4) {
@@ -293,8 +415,9 @@ struct CallPanelView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .help("Stop transcribing and save the transcript")
+            .quickTip("Stop and save", above: false, edge: .trailing)
         }
+        .zIndex(1)   // its tooltip shows over the names below
         // Everyone on the call. A wrong name? Click it and type or pick the
         // right one (the box opens at once). Someone who isn't there? Hover
         // their chip and click ✕.
@@ -305,22 +428,6 @@ struct CallPanelView: View {
                 } else {
                     nameChip(speaker)
                 }
-            }
-            if calls.liveSpeakers.contains(where: { !$0.isYou && $0.id != "others" }) {
-                Button {
-                    calls.newPersonTalking()
-                } label: {
-                    Text("+ New")
-                        .font(.plexCaption)
-                        .foregroundStyle(WarbleColor.idle)
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 9)
-                        .overlay(Capsule().strokeBorder(newPending ? WarbleColor.glow : WarbleColor.line,
-                                                        style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .help("Someone not shown here is talking")
             }
         }
         if let fix = calls.lastFix {
@@ -335,22 +442,7 @@ struct CallPanelView: View {
                     .help("Put it back as it was")
             }
         }
-        if confirmDiscard {
-            Divider()
-            Text("Discard this recording? Nothing of it will be kept: no transcript, no note, no audio.")
-                .font(.plexCaption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Keep recording") { confirmDiscard = false }
-                    .keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Discard", role: .destructive) {
-                    confirmDiscard = false
-                    calls.discardRecording()
-                }
-            }
-        } else if let guess = calls.newCallGuess {
+        if !confirmDiscard, let guess = calls.newCallGuess {
             newCallRow(guess)
         }
         if let fixing = calls.fixing {
@@ -439,7 +531,7 @@ struct CallPanelView: View {
             FlowLayout(spacing: 6) {
                 ForEach(fixing.suggestions) { suggestion in
                     Button {
-                        calls.fixName(with: suggestion)
+                        calls.fixName(with: suggestion, justNow: fixJustNow)
                     } label: {
                         Text(suggestion.joins == nil ? suggestion.name : "Same as \(suggestion.name)")
                             .font(.plexCaption.weight(.medium)).foregroundStyle(.primary)
@@ -458,8 +550,19 @@ struct CallPanelView: View {
             .textFieldStyle(.roundedBorder)
             .focused($fixFieldFocused)
             .onAppear { fixFieldFocused = true }
-            .onSubmit { calls.fixName(fixName) }
+            .onSubmit { calls.fixName(fixName, justNow: fixJustNow) }
             .onExitCommand { calls.cancelFixing() }
+        if fixing.isNamed {
+            // Two people lumped under one name? Name just the latest turn.
+            Picker("", selection: $fixJustNow) {
+                Text("All their lines").tag(false)
+                Text("Just what\u{2019}s said now").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .font(.plexCaption)
+            .help("All their lines: everything this voice said becomes the new name. Just what's said now: only their latest turn, when two people were lumped together")
+        }
         HStack {
             if fixing.isNamed {
                 Button("Not on this call") { calls.removeFromCall(fixing.speakerID) }
@@ -537,10 +640,6 @@ struct CallPanelView: View {
             .font(.plexCaption)
             .foregroundStyle(.secondary)
             .help("Name them after the call")
-    }
-
-    private var newPending: Bool {
-        calls.pendingMove.map { $0.personID == nil } ?? false
     }
 
     /// "last spoke 0:40 ago", or "hasn't spoken for a while".

@@ -117,4 +117,58 @@ final class CallSwitchTests: XCTestCase {
         splitter.insertEarlier([VoiceSegment(speakerID: "before-S2", start: 0, end: 5)])
         XCTAssertEqual(splitter.segments.first?.speakerID, "before-S2")
     }
+
+    // MARK: - Noticing a new call by itself (build 51)
+
+    func testANewCallIsNoticedOnceOnlyNewVoicesCarryOn() {
+        // Goodbyes at 10:00, then a minute and a half of new people only.
+        let lines = talk(420, 595, "so the numbers look fine for the quarter I think")
+            + [line(598, "Great, thanks everyone, bye", "Me"), line(614, "Hi Jonny, can you hear me?")]
+            + talk(620, 700, "let's go through the plan for next week")
+        let voices = [VoiceSegment(speakerID: "S1", start: 420, end: 590),
+                      VoiceSegment(speakerID: "S2", start: 612, end: 660),
+                      VoiceSegment(speakerID: "S3", start: 661, end: 700)]
+        let cut = CallSwitch.newCall(lines: lines, voices: voices, mic: [])
+        XCTAssertNotNil(cut)
+        XCTAssertGreaterThan(cut?.at ?? 0, 598)
+        XCTAssertLessThan(cut?.at ?? 0, 612)
+    }
+
+    func testNotYetAMinuteAfterTheSwitchIsTooSoon() {
+        let lines = talk(420, 595, "so the numbers look fine for the quarter I think")
+            + [line(598, "Great, thanks everyone, bye", "Me"), line(614, "Hi Jonny, can you hear me?")]
+            + talk(620, 640, "let's go through the plan")
+        let voices = [VoiceSegment(speakerID: "S1", start: 420, end: 590), VoiceSegment(speakerID: "S2", start: 612, end: 640)]
+        XCTAssertNil(CallSwitch.newCall(lines: lines, voices: voices, mic: []))
+    }
+
+    func testAnOldVoiceComingBackMeansSameCall() {
+        // Someone says bye and a new person joins, but the first person keeps talking.
+        let lines = talk(420, 595, "so the numbers look fine")
+            + [line(598, "ok bye Sam", "Me"), line(614, "Hi everyone")]
+            + talk(620, 700, "carrying on with the plan")
+        let voices = [VoiceSegment(speakerID: "S1", start: 420, end: 590),
+                      VoiceSegment(speakerID: "S2", start: 612, end: 640),
+                      VoiceSegment(speakerID: "S1", start: 641, end: 700)]
+        XCTAssertNil(CallSwitch.newCall(lines: lines, voices: voices, mic: []))
+    }
+
+    func testAlreadySplitPlacesAreNotOfferedAgain() {
+        let lines = talk(420, 595, "so the numbers look fine for the quarter I think")
+            + [line(598, "Great, thanks everyone, bye", "Me"), line(614, "Hi Jonny, can you hear me?")]
+            + talk(620, 700, "let's go through the plan for next week")
+        let voices = [VoiceSegment(speakerID: "S1", start: 420, end: 590), VoiceSegment(speakerID: "S2", start: 612, end: 700)]
+        XCTAssertNil(CallSwitch.newCall(lines: lines, voices: voices, mic: [], notBefore: 640))
+    }
+
+    // MARK: - Joining the next call while the last one saves
+
+    func testACallJoinedWhileTheLastOneSavesCarriesOn() {
+        let ended = CallController.CallEnding(at: Date().addingTimeInterval(-600), byYou: false)
+        XCTAssertFalse(CallController.carriesOn(after: ended, now: Date()))
+        XCTAssertTrue(CallController.carriesOn(after: ended, now: Date(), stillSaving: true))
+        // You pressed Stop: the next call is asked about as usual, saving or not.
+        let stopped = CallController.CallEnding(at: Date(), byYou: true)
+        XCTAssertFalse(CallController.carriesOn(after: stopped, now: Date(), stillSaving: true))
+    }
 }
