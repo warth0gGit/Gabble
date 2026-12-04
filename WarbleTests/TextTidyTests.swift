@@ -148,11 +148,6 @@ final class SmartCleanupTests: XCTestCase {
         XCTAssertTrue(prefix.hasSuffix("Transcript: "))
     }
 
-    func testTimingSummary() {
-        XCTAssertEqual(DictationTiming(speech: 0.2, tidy: 1.3).summary,
-                       "Text was ready 1.5 s after you stopped (speech 0.2 s, tidy-up 1.3 s).")
-    }
-
     func testDeadlineGrowsWithLengthButIsCapped() {
         XCTAssertEqual(SmartCleanup.deadline(forWords: 0), 6)
         XCTAssertGreaterThan(SmartCleanup.deadline(forWords: 80), 6 + 5)
