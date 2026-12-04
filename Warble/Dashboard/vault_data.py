@@ -774,9 +774,10 @@ def market_state():
     except (OSError, ValueError):
         st = {}
     st = st if isinstance(st, dict) else {}
-    running = bool(st.get("running")) and time.time() - float(st.get("started") or 0) < 1200   # older: it crashed
+    running = bool(st.get("running")) and time.time() - float(st.get("started") or 0) < 1500   # older: it crashed (the server stops one after ~21 min)
     return {"running": running, "started": st.get("started"), "how": st.get("how"), "finished": st.get("finished"),
-            "error": st.get("error") if not running else None, "last": st.get("last")}
+            "error": st.get("error") if not running else None, "note": st.get("note") if not running else None,
+            "last": st.get("last")}
 
 
 def market():

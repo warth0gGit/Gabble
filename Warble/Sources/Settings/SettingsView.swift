@@ -792,6 +792,20 @@ struct MarketSettings: View {
                     DayPicker(days: $settings.market.days)
                 }
             }
+            SettingsRow(title: "Briefing from the cloud",
+                        help: "Optional. The link of a page that a Claude scheduled task updates early each morning (with a warble-latest.md file). Warble picks it up at the sweep time, and searches the web itself if it isn't there. Leave it empty and Warble always searches itself.") {
+                VStack(alignment: .trailing, spacing: 4) {
+                    TextField("Cloud briefing link", text: $settings.market.cloud,
+                              prompt: Text("https://claude.ai/artifact/…"))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 320)
+                    if cloudLinkLooksWrong {
+                        Text("Paste a claude.ai artifact link, like https://claude.ai/artifact/…")
+                            .font(.plexCaption)
+                            .foregroundStyle(WarbleColor.recording)
+                    }
+                }
+            }
             SettingsRow(title: "Latest briefing") {
                 VStack(alignment: .trailing, spacing: 6) {
                     HStack(spacing: 8) {
@@ -806,10 +820,12 @@ struct MarketSettings: View {
                         Button("Run now", action: runNow)
                             .disabled(status.running || server.port == nil)
                     }
-                    if let runNote {
-                        Text(runNote)
+                    if let note = runNote ?? (status.running ? nil : status.note) {
+                        Text(note)
                             .font(.plexCaption)
                             .foregroundStyle(WarbleColor.idle)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .frame(maxWidth: 520, alignment: .trailing)
@@ -818,13 +834,20 @@ struct MarketSettings: View {
         .task(id: server.port) { await watchStatus() }
     }
 
+    private var cloudLinkLooksWrong: Bool {
+        let link = settings.market.cloud.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !link.isEmpty && !(link.hasPrefix("https://claude.ai/artifact/") || link.hasPrefix("https://claude.ai/code/artifact/"))
+    }
+
     private var statusText: String {
-        if status.running { return "Searching the web now. It takes a few minutes." }
+        if status.running {
+            return status.how == "cloud" ? "Picking up your cloud briefing…" : "Searching the web now. It takes a few minutes."
+        }
         if let error = status.error { return error }
         guard let at = status.lastAt else { return "None yet." }
         let date = Date(timeIntervalSince1970: at)
         let day = Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.weekday(.wide).day().month(.wide))
-        return "\(day) at \(date.formatted(date: .omitted, time: .shortened))\(status.lastAlert ? ", with an alert" : "")"
+        return "\(day) at \(date.formatted(date: .omitted, time: .shortened))\(status.lastHow == "cloud" ? ", from the cloud" : "")\(status.lastAlert ? ", with an alert" : "")"
     }
 
     private func addTopic() {
@@ -868,8 +891,13 @@ struct MarketSettings: View {
 /// The morning sweep, as the pages' server reports it (GET /info).
 struct MarketStatus: Equatable {
     var running = false
+    /// "cloud" while picking up the cloud briefing, else "sweep".
+    var how: String?
     var error: String?
+    /// Why the cloud briefing wasn't used, when Warble searched itself instead.
+    var note: String?
     var lastAt: Double?
+    var lastHow: String?
     var lastAlert = false
 
     static func load(port: Int?) async -> MarketStatus? {
@@ -879,9 +907,12 @@ struct MarketStatus: Equatable {
               let market = json["market"] as? [String: Any] else { return nil }
         var status = MarketStatus()
         status.running = (market["running"] as? Bool ?? false) || (market["busy"] as? Bool ?? false)
+        status.how = market["how"] as? String
         status.error = market["error"] as? String
+        status.note = market["note"] as? String
         if let last = market["last"] as? [String: Any] {
             status.lastAt = (last["at"] as? NSNumber)?.doubleValue
+            status.lastHow = last["how"] as? String
             status.lastAlert = last["alert"] as? Bool ?? false
         }
         return status

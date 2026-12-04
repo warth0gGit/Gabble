@@ -285,8 +285,8 @@ class MarketRunner:
         try:
             proc = subprocess.Popen([sys.executable, "-B", "-I", os.path.join(HERE, "market.py"), "sweep", *([] if forced else ["--if-due"])],
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
-            try:
-                out, _ = proc.communicate(timeout=1000)
+            try:   # room for the cloud pick-up and then Warble's own search
+                out, _ = proc.communicate(timeout=market.TIMEOUT + market.CLOUD_TIMEOUT + 120)
             except subprocess.TimeoutExpired:
                 os.killpg(proc.pid, 9)   # market.py and the claude process it started
                 out, _ = proc.communicate()

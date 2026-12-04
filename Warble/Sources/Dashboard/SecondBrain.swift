@@ -82,6 +82,9 @@ struct MarketSchedule: Equatable {
     var ibmNews = true
     var at = "06:00"
     var days: [Bool] = [true, true, true, true, true, false, false]
+    /// Optional: the link of a page a Claude scheduled task updates each
+    /// morning (with warble-latest.md). Empty: Warble searches the web itself.
+    var cloud = ""
 }
 
 /// Settings the dashboard pages use, kept in warble-settings.json in the
@@ -134,6 +137,7 @@ final class DashboardSettings: ObservableObject {
             if let ibm = m["ibmNews"] as? Bool { schedule.ibmNews = ibm }
             if let at = m["at"] as? String { schedule.at = at }
             if let days = Self.days(m["days"]) { schedule.days = days }
+            if let cloud = m["cloud"] as? String { schedule.cloud = cloud }
             market = schedule
         }
     }
@@ -161,6 +165,7 @@ final class DashboardSettings: ObservableObject {
             "ibmNews": market.ibmNews,
             "at": market.at,
             "days": market.days.map { $0 ? 1 : 0 },
+            "cloud": market.cloud.trimmingCharacters(in: .whitespacesAndNewlines),
         ] as [String: Any]
         stored = json
         do {

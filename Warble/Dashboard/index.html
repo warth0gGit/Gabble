@@ -622,7 +622,8 @@ function mkWhen() {
   const m = settings().market || {}, d = Array.isArray(m.days) && m.days.length === 7 ? m.days.map(Boolean) : [true, true, true, true, true, false, false];
   const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], on = names.filter((x, i) => d[i]);
   const when = on.length === 7 ? "every day" : on.length === 5 && d.slice(0, 5).every(Boolean) ? "on weekdays" : on.length ? "on " + on.join(", ") : "";
-  return when ? `Warble searches the web at ${clock(m.at || "06:00")} ${when}` : "The morning sweep is off (no days chosen)";
+  if (!when) return "The morning sweep is off (no days chosen)";
+  return m.cloud ? `Warble picks up your cloud briefing at ${clock(m.at || "06:00")} ${when}, or searches the web itself` : `Warble searches the web at ${clock(m.at || "06:00")} ${when}`;
 }
 function markSeen(ids) {
   ids = ids.filter(i => i && !S.mkSeen.has(i)); if (!ids.length) return;
@@ -667,9 +668,9 @@ P.market = () => {
   const alerts = notes.filter(n => n.alert && (mkNew(n) || n.date >= cutoff)).slice(0, 3);
   const running = st.running;
   return `
- <div class="ph"><h2>Market</h2><span class="helper">${esc(mkWhen())}${st.last && st.last.at ? ` · last sweep ${esc(agoTime(st.last.at))}` : ""}</span>
+ <div class="ph"><h2>Market</h2><span class="helper">${esc(mkWhen())}${st.last && st.last.at ? ` · last briefing ${esc(agoTime(st.last.at))}${st.last.how === "cloud" ? " from the cloud" : ""}` : ""}</span>
   <span class="chips" style="margin-left:auto">${running ? `<span class="helper"><span class="spin"></span> Searching the web…</span>` : ""}<button class="btn ghost small" data-mkrun="1"${running ? " disabled" : ""}>↻ Run now</button>${APP ? `<button class="btn ghost small" data-settings="Market watch">Edit what I follow</button>` : ""}</span></div>
- ${st.error ? `<div class="banner">${esc(st.error)}</div>` : ""}
+ ${st.error ? `<div class="banner">${esc(st.error)}</div>` : st.note ? `<div class="helper">${esc(st.note)}</div>` : ""}
  ${alerts.map(n => mkAlertBox(n)).join("")}
  ${t ? `<section class="card brief" aria-label="Latest briefing"><div class="ch"><span class="eyebrow">${t.date === todayISO() ? "Today's briefing" : "Latest briefing"}</span><span class="helper">${esc(rel(t.date))}${t.source ? " · " + esc(t.source) : ""}</span><a data-mknote="${esc(t.id)}" style="margin-left:auto">Read it all ›</a></div>
    <h3 style="font-size:17px">${esc(t.title)}</h3>
