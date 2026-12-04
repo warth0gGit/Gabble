@@ -105,6 +105,10 @@ final class StatusItemController: NSObject {
             next.image = NSImage(systemSymbolName: "forward.end", accessibilityDescription: nil)
             next.target = self
             menu.addItem(next)
+            let discard = NSMenuItem(title: "Discard this recording (keep nothing)", action: #selector(discardCall), keyEquivalent: "")
+            discard.image = NSImage(systemSymbolName: "trash", accessibilityDescription: nil)
+            discard.target = self
+            menu.addItem(discard)
         } else {
             let title = calls.canTranscribeActiveCall ? "Transcribe this call" : "Start recording"
             let start = NSMenuItem(title: title, action: #selector(startCall), keyEquivalent: "")
@@ -160,6 +164,18 @@ final class StatusItemController: NSObject {
 
     @objc private func nextCall() {
         calls?.startNextCall()
+    }
+
+    @objc private func discardCall() {
+        let alert = NSAlert()
+        alert.messageText = "Discard this recording?"
+        alert.informativeText = "Nothing of this call will be kept: no transcript, no note, no audio."
+        alert.addButton(withTitle: "Discard")
+        alert.addButton(withTitle: "Keep recording")
+        alert.buttons.first?.hasDestructiveAction = true
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        calls?.discardRecording()
     }
 
     @objc private func startCall() {

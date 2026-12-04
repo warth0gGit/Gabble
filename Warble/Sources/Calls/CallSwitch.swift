@@ -13,6 +13,8 @@ enum CallSwitch {
         var at: TimeInterval
         /// What gave it away, for the call log ("goodbyes, hellos").
         var reason: String
+        /// How strongly the clues point at it (see `threshold`).
+        var score: Double = 0
     }
 
     /// Something that happened to the microphone, seconds into the call.
@@ -42,6 +44,18 @@ enum CallSwitch {
     /// - `mic`: when the microphone changed hands.
     static func find(pressedAt pressed: TimeInterval, lines: [CallTranscript.Segment],
                      voices: [VoiceSegment], mic: [MicMoment]) -> Cut? {
+        var best: Cut?
+        // Later wins a tie: the press comes soon after the switch.
+        for cut in candidates(upTo: pressed, lines: lines, voices: voices, mic: mic)
+        where cut.score >= threshold && (best == nil || cut.score >= best!.score) {
+            best = cut
+        }
+        return best
+    }
+
+    /// Every pause in the `lookBack` before `pressed`, scored, earliest first.
+    static func candidates(upTo pressed: TimeInterval, lines: [CallTranscript.Segment],
+                           voices: [VoiceSegment], mic: [MicMoment]) -> [Cut] {
         let from = max(0, pressed - lookBack)
         var spans = lines.map { line -> (start: TimeInterval, end: TimeInterval) in
             let spoken = CallTranscript.spokenRange(of: line)
@@ -67,7 +81,7 @@ enum CallSwitch {
             gaps.append((start: last.end, end: pressed))
         }
 
-        var best: (cut: Cut, score: Double)?
+        var found: [Cut] = []
         for gap in gaps {
             // A longer pause only breaks ties: a pause on its own is often just a pause.
             var score = min(gap.end - gap.start, 8) / 32
@@ -100,14 +114,50 @@ enum CallSwitch {
                 score += 1.5
                 why.append("new voices")
             }
-            guard score >= threshold else { continue }
             why.append(String(format: "a %.0f s pause", gap.end - gap.start))
             // Just before the new call's first words.
-            let cut = Cut(at: max(gap.start, gap.end - 0.5), reason: why.joined(separator: ", "))
-            // Later wins a tie: the press comes soon after the switch.
-            if best == nil || score >= best!.score { best = (cut, score) }
+            found.append(Cut(at: max(gap.start, gap.end - 0.5), reason: why.joined(separator: ", "), score: score))
         }
-        return best?.cut
+        return found
+    }
+
+    // MARK: - Noticing a new call by itself
+
+    /// How strongly the clues must point at a switch for Warble to offer a
+    /// split by itself: new voices and at least one more clue.
+    static let autoThreshold = 3.5
+    /// How long the new call must have gone on (as far as voice recognition
+    /// has heard) before Warble believes it.
+    static let confirmSeconds: TimeInterval = 60
+    /// Speech since the switch from voices that were new then, needed to believe it.
+    static let newTalkNeeded: TimeInterval = 15
+    /// Speech since the switch from voices heard before it, beyond which it
+    /// was the same call after all (a little allows for a misheard stretch).
+    static let oldTalkAllowed: TimeInterval = 3
+
+    /// A switch to a new call during the recording, once it's clear: the
+    /// clues point at a pause (`autoThreshold`), at least `confirmSeconds`
+    /// have been heard since, and since then only voices that hadn't spoken
+    /// before it have been talking. Nil until then. `notBefore`: pauses at or
+    /// before this were the same call (you said so). Pure, unit tested.
+    static func newCall(lines: [CallTranscript.Segment], voices: [VoiceSegment], mic: [MicMoment],
+                        notBefore: TimeInterval = 0) -> Cut? {
+        // Voice recognition runs behind the call: judge up to what it has heard.
+        guard let heard = voices.map(\.end).max() else { return nil }
+        var best: Cut?
+        for cut in candidates(upTo: heard, lines: lines, voices: voices, mic: mic)
+        where cut.score >= autoThreshold && cut.at > notBefore && heard - cut.at >= confirmSeconds {
+            let before = Set(voices.filter { $0.end <= cut.at + 0.5 }.map(\.speakerID))
+            var newTalk: TimeInterval = 0
+            var oldTalk: TimeInterval = 0
+            for segment in voices where segment.end > cut.at {
+                let length = segment.end - max(segment.start, cut.at)
+                if before.contains(segment.speakerID) { oldTalk += length } else { newTalk += length }
+            }
+            guard newTalk >= newTalkNeeded, oldTalk <= oldTalkAllowed else { continue }
+            if best == nil || cut.score > best!.score { best = cut }
+        }
+        return best
     }
 
     /// Said at the end of a call.

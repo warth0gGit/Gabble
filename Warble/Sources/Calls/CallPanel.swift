@@ -127,6 +127,7 @@ struct CallPanelView: View {
     let sizeRelay: SizeRelay
     @State private var whoName = ""
     @State private var fixName = ""
+    @State private var confirmDiscard = false
     @State private var hoveredChip: String?
     @FocusState private var fixFieldFocused: Bool
     @State private var newFolder = ""
@@ -145,6 +146,8 @@ struct CallPanelView: View {
         .environment(\.colorScheme, .dark)
         // Text half-typed for one voice must never name the next one.
         .onChange(of: calls.askingWho?.speakerID) { _, _ in whoName = "" }
+        // A discard question belongs to the call it was asked on.
+        .onChange(of: calls.recordingStarted) { _, _ in confirmDiscard = false }
         .onChange(of: calls.fixing?.speakerID) { _, id in
             fixName = ""
             fixFieldFocused = id != nil
@@ -248,6 +251,15 @@ struct CallPanelView: View {
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
             .help("Shrink to a small pill")
+            Button {
+                confirmDiscard = true
+            } label: {
+                Image(systemName: "trash").font(.plexCaption).frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .help("Discard: stop and keep nothing of this call")
             if appName != CallApp.manual.name {
                 Button {
                     calls.startNextCall()
@@ -323,10 +335,53 @@ struct CallPanelView: View {
                     .help("Put it back as it was")
             }
         }
+        if confirmDiscard {
+            Divider()
+            Text("Discard this recording? Nothing of it will be kept: no transcript, no note, no audio.")
+                .font(.plexCaption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Keep recording") { confirmDiscard = false }
+                    .keyboardShortcut(.cancelAction)
+                Spacer()
+                Button("Discard", role: .destructive) {
+                    confirmDiscard = false
+                    calls.discardRecording()
+                }
+            }
+        } else if let guess = calls.newCallGuess {
+            newCallRow(guess)
+        }
         if let fixing = calls.fixing {
             fixBox(fixing)
         } else if let asking = calls.askingWho {
             whosThis(asking)
+        }
+    }
+
+    /// Warble thinks a new call began: it splits there in 30 s unless you say it's the same call.
+    @ViewBuilder
+    private func newCallRow(_ guess: CallController.NewCallGuess) -> some View {
+        Divider()
+        HStack(alignment: .center, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("New call from \(guess.startedAt.formatted(date: .omitted, time: .shortened))?")
+                    .font(.plexSubheadline.weight(.semibold))
+                    .foregroundStyle(WarbleColor.glow)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    let left = max(0, Int(CallController.newCallAnswerSeconds - context.date.timeIntervalSince(guess.shownAt)))
+                    Text("Splitting it off in \(left) s")
+                        .font(.plexCaption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 4)
+            Button("Same call") { calls.sameCall() }
+                .help("It's still the same call: don't split it")
+            Button("Split") { calls.splitAtNewCall() }
+                .buttonStyle(.borderedProminent)
+                .help("Save the last call up to there and carry on with the new one")
         }
     }
 
@@ -507,7 +562,11 @@ struct CallPanelView: View {
             HStack(spacing: 8) {
                 PulsingDot()
                 ElapsedTime(since: calls.recordingStarted)
-                if let asking = calls.askingWho {
+                if calls.newCallGuess != nil {
+                    Text("New call?")
+                        .font(.plexCaption.weight(.semibold))
+                        .foregroundStyle(WarbleColor.glow)
+                } else if let asking = calls.askingWho {
                     // Pulses for ten seconds, then holds still: noticeable, not nagging.
                     TimelineView(.periodic(from: .now, by: 0.1)) { context in
                         let age = context.date.timeIntervalSince(asking.askedAt)

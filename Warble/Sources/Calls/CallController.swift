@@ -287,7 +287,7 @@ final class CallController: ObservableObject {
         // Straight on from a call Warble was transcribing (one you didn't stop
         // yourself): you're hopping from call to call, so keep transcribing
         // rather than ask, and nothing of the new call is missed.
-        if Self.carriesOn(after: lastCallEnded, now: Date()) {
+        if Self.carriesOn(after: lastCallEnded, now: Date(), stillSaving: state == .saving) {
             lastCallEnded = nil
             pendingCall = nil
             Task { await startRecording(app: call.app, carriedOn: true) }
@@ -308,9 +308,11 @@ final class CallController: ObservableObject {
     nonisolated static let hopSeconds: TimeInterval = 90
 
     /// Whether a call starting `now` carries straight on from the last one. Pure, unit tested.
-    nonisolated static func carriesOn(after ending: CallEnding?, now: Date) -> Bool {
+    /// `stillSaving`: the last call is still being saved, so this one was
+    /// joined straight after it, however long saving takes.
+    nonisolated static func carriesOn(after ending: CallEnding?, now: Date, stillSaving: Bool = false) -> Bool {
         guard let ending, !ending.byYou else { return false }
-        return now.timeIntervalSince(ending.at) <= hopSeconds
+        return stillSaving || now.timeIntervalSince(ending.at) <= hopSeconds
     }
 
     private func callEnded(_ call: CallDetector.ActiveCall) {
@@ -351,6 +353,45 @@ final class CallController: ObservableObject {
         Task { await stopAndSave(byYou: true) }
     }
 
+    /// "Discard": stops recording and keeps nothing of the call: no
+    /// transcript, no note, no audio. For a recording started by mistake,
+    /// or a call you'd rather not keep.
+    func discardRecording() {
+        guard isRecording, let recorder else { return }
+        recorder.log.note("discarded: nothing of this call is kept")
+        recorder.onVoices = nil
+        recorder.onUpdate = nil
+        self.recorder = nil
+        stopSpeakerMeter()
+        askTimeout?.cancel()
+        askingWho = nil
+        fixing = nil
+        lastFix = nil
+        fixUndoTimer?.cancel()
+        newCallGuess = nil
+        newCallTimer?.cancel()
+        pendingMove = nil
+        if let handoff = currentHandoff { carried[handoff.id] = nil }
+        currentHandoff = nil
+        pendingHandoff = nil
+        startAfterHandoff = nil
+        queuedCall = nil
+        // You ended it: a call starting next is asked about as usual.
+        lastCallEnded = CallEnding(at: Date(), byYou: true)
+        meeting = nil
+        recordingStarted = nil
+        transcript = nil
+        liveMe = ""
+        liveOthers = ""
+        panelMinimized = false
+        state = .idle
+        let folder = recorder.folder
+        Task {
+            _ = await recorder.stop()
+            try? FileManager.default.removeItem(at: folder)
+        }
+    }
+
     /// "Next call": you've moved on to another call without Warble noticing
     /// (for example you joined the next meeting before leaving this one).
     /// This call is saved in the background and a new one starts now.
@@ -371,6 +412,74 @@ final class CallController: ObservableObject {
     struct Handoff: Equatable {
         var id = UUID()
         var pressedAt: Date
+        /// Where the new call began, when Warble noticed it by itself.
+        var switchedAt: Date? = nil
+        var reason = ""
+    }
+
+    // MARK: - Noticing a new call by itself
+
+    /// A new call Warble thinks began during this recording: the card asks
+    /// "New call from 10:02?" and splits there unless you say "Same call".
+    struct NewCallGuess: Equatable {
+        var id = UUID()
+        /// When the new call began.
+        var startedAt: Date
+        /// The same, in seconds into this recording.
+        var at: TimeInterval
+        var reason: String
+        var shownAt = Date()
+    }
+    @Published private(set) var newCallGuess: NewCallGuess?
+    /// How long the card waits for "Same call" before splitting.
+    static let newCallAnswerSeconds: TimeInterval = 30
+    private var newCallTimer: Task<Void, Never>?
+    /// You said "Same call": switches at or before this (seconds into the call) aren't offered again.
+    private var sameCallUpTo: TimeInterval = 0
+    private var lastNewCallCheck = Date.distantPast
+
+    /// Every few seconds: has a new call begun (see `CallSwitch.newCall`)?
+    private func checkForNewCall() {
+        guard isRecording, newCallGuess == nil, callApp != CallApp.manual, startAfterHandoff == nil,
+              let started = recorder?.transcript.started,
+              Date().timeIntervalSince(lastNewCallCheck) >= 5 else { return }
+        lastNewCallCheck = Date()
+        let mic = micMoments.map { CallSwitch.MicMoment(at: $0.at.timeIntervalSince(started), strength: $0.strength) }
+        guard let cut = CallSwitch.newCall(lines: transcript?.segments ?? [], voices: voiceSegments, mic: mic,
+                                           notBefore: sameCallUpTo) else { return }
+        let guess = NewCallGuess(startedAt: started.addingTimeInterval(cut.at), at: cut.at, reason: cut.reason)
+        newCallGuess = guess
+        logDecision("new-call", voice: "", distance: Float(cut.score))
+        recorder?.log.note(String(format: "a new call seems to have begun at %.0f s (%@); asking", cut.at, cut.reason))
+        newCallTimer?.cancel()
+        newCallTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.newCallAnswerSeconds))
+            guard !Task.isCancelled, let self, self.newCallGuess?.id == guess.id else { return }
+            self.splitAtNewCall()
+        }
+    }
+
+    /// "Split" (or no answer): the call is saved up to where the new one
+    /// began, and the new one carries on from there.
+    func splitAtNewCall() {
+        guard let guess = newCallGuess, isRecording, let app = callApp else { return }
+        newCallGuess = nil
+        newCallTimer?.cancel()
+        recorder?.log.note(String(format: "splitting at %.0f s: a new call", guess.at))
+        let handoff = Handoff(pressedAt: Date(), switchedAt: guess.startedAt, reason: "noticed during the call: " + guess.reason)
+        pendingHandoff = handoff
+        startAfterHandoff = app
+        Task { await stopAndSave(byYou: true, handoff: handoff) }
+    }
+
+    /// "Same call": nothing is split, and that switch isn't offered again.
+    func sameCall() {
+        guard let guess = newCallGuess else { return }
+        newCallGuess = nil
+        newCallTimer?.cancel()
+        sameCallUpTo = guess.at + 1
+        logDecision("same-call", voice: "")
+        recorder?.log.note(String(format: "you said it's the same call (switch at %.0f s)", guess.at))
     }
     /// The press waiting for its new call to start.
     private var pendingHandoff: Handoff?
@@ -534,6 +643,10 @@ final class CallController: ObservableObject {
         currentHandoff = carriedOn ? pendingHandoff : nil
         pendingHandoff = nil
         micMoments = []
+        newCallGuess = nil
+        newCallTimer?.cancel()
+        sameCallUpTo = 0
+        lastNewCallCheck = .distantPast
         do {
             try await recorder.start(hints: lexicon.recognitionHints)
             startSpeakerMeter()
@@ -587,6 +700,7 @@ final class CallController: ObservableObject {
             askingWordsKey = ""
         }
         if pendingMove != nil { resolvePendingMove() }
+        checkForNewCall()
         parkStaleQuestion()
         if askingWho == nil { askAboutNextUnknownVoice() }
     }
@@ -734,6 +848,8 @@ final class CallController: ObservableObject {
         fixing = nil
         lastFix = nil
         fixUndoTimer?.cancel()
+        newCallGuess = nil
+        newCallTimer?.cancel()
         askTimeout?.cancel()
         recorder.onVoices = { segments in heard.splitter.add(segments) }
         recorder.onUpdate = nil
@@ -799,7 +915,10 @@ final class CallController: ObservableObject {
         if let handoff {
             let pressed = handoff.pressedAt.timeIntervalSince(finished.started)
             let mic = moments.map { CallSwitch.MicMoment(at: $0.at.timeIntervalSince(finished.started), strength: $0.strength) }
-            let cut = CallSwitch.find(pressedAt: pressed, lines: finished.segments, voices: heard.splitter.segments, mic: mic)
+            // Noticed by Warble during the call: it already knows where. Otherwise look back from the press.
+            let noticed = handoff.switchedAt.map { CallSwitch.Cut(at: min(pressed, max(0, $0.timeIntervalSince(finished.started))),
+                                                                  reason: handoff.reason) }
+            let cut = noticed ?? CallSwitch.find(pressedAt: pressed, lines: finished.segments, voices: heard.splitter.segments, mic: mic)
             let at = cut?.at ?? pressed
             cutAt = at
             if let cut {
