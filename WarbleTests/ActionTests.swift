@@ -6,12 +6,12 @@ final class ActionSpotterTests: XCTestCase {
     /// Friday 15 January 2027, 08:00 UTC.
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
 
-    /// Jonny's test call from 1 November 2026, word for word. A pause split
+    /// A test call from 1 November 2026, word for word (names changed). A pause split
     /// his commitment across two lines, and "close of play" was heard as
     /// "closer play". Apple Intelligence missed the action.
-    private var jonnysCall: CallTranscript {
+    private var testCall: CallTranscript {
         var t = CallTranscript(appName: "Microsoft Teams", started: start)
-        t.add(speaker: "Me", text: "Okay, we're gonna have another go at this. This time we're gonna talk about My day tomorrow. Fortunately, my wife Shadee will be joining us in the office tomorrow, so that's great. We will be talking about Claude code, and We will also be talking about a number of numbers, probably including the numbers 13 and 14. We're very lucky perhaps the number 15 as well. So the meetings tomorrow, I think, will go very, very well. A really important action for Shadee to take is to make sure that she leaves on time. And also, I think I have to go and get",
+        t.add(speaker: "Me", text: "Okay, we're gonna have another go at this. This time we're gonna talk about My day tomorrow. Fortunately, my colleague Elena will be joining us in the office tomorrow, so that's great. We will be talking about Claude code, and We will also be talking about a number of numbers, probably including the numbers 13 and 14. We're very lucky perhaps the number 15 as well. So the meetings tomorrow, I think, will go very, very well. A really important action for Elena to take is to make sure that she leaves on time. And also, I think I have to go and get",
               at: start.addingTimeInterval(3))
         t.add(speaker: "Me", text: "An agreement from the chief executive by the closer play on Wednesday this week. Yeah, so I think that's probably it. Let's just see if this works. I'm just going to minimize. Oh, interesting, the minimize doesn't work.",
               at: start.addingTimeInterval(49))
@@ -19,7 +19,7 @@ final class ActionSpotterTests: XCTestCase {
     }
 
     func testFindsTheCommitmentSplitByAPause() {
-        let found = ActionSpotter.candidates(in: jonnysCall)
+        let found = ActionSpotter.candidates(in: testCall)
         let ceo = found.first { $0.sentence.contains("chief executive") }
         XCTAssertNotNil(ceo)
         XCTAssertEqual(ceo?.sentence, "And also, I think I have to go and get An agreement from the chief executive by the closer play on Wednesday this week.")
@@ -27,7 +27,7 @@ final class ActionSpotterTests: XCTestCase {
         XCTAssertEqual(ceo?.speaker, "Me")
         XCTAssertEqual(ceo?.isOwn, true)
         XCTAssertEqual(ceo?.hasDeadline, true)
-        XCTAssertTrue(found.contains { $0.sentence.contains("Shadee to take") })
+        XCTAssertTrue(found.contains { $0.sentence.contains("Elena to take") })
         XCTAssertFalse(found.contains { $0.sentence.contains("going to minimize") }, "not a task")
         XCTAssertEqual(ActionSpotter.deadline(in: ceo!.sentence), "by the closer play on wednesday")
     }
@@ -45,7 +45,7 @@ final class ActionSpotterTests: XCTestCase {
     }
 
     func testCoveredActionsAreNotCheckedAgain() {
-        let ceo = ActionSpotter.candidates(in: jonnysCall).first { $0.sentence.contains("chief executive") }!
+        let ceo = ActionSpotter.candidates(in: testCall).first { $0.sentence.contains("chief executive") }!
         XCTAssertFalse(ActionSpotter.isCovered(ceo, by: [.init(owner: "Me", task: "Minimize")]))
         XCTAssertTrue(ActionSpotter.isCovered(ceo, by: [.init(owner: "Me", task: "Get agreement from the chief executive", due: "Wednesday")]))
     }
@@ -53,10 +53,10 @@ final class ActionSpotterTests: XCTestCase {
     func testRepeatedActionsAreNotAddedTwice() {
         var actions: [CallSummary.ActionItem] = [.init(owner: "Me", task: "Get agreement from the chief executive")]
         CallSummariser.add(.init(owner: "Me", task: "get an agreement from the chief executive", due: "Wednesday"), to: &actions)
-        CallSummariser.add(.init(owner: "Shadee", task: "Leave on time"), to: &actions)
+        CallSummariser.add(.init(owner: "Elena", task: "Leave on time"), to: &actions)
         XCTAssertEqual(actions.map(\.task), ["Get agreement from the chief executive", "Leave on time"])
         // The same task with a full stop, and fragments, are left out.
-        CallSummariser.add(.init(owner: "Shadee", task: "Leave on time."), to: &actions)
+        CallSummariser.add(.init(owner: "Elena", task: "Leave on time."), to: &actions)
         CallSummariser.add(.init(owner: "Me", task: "tell"), to: &actions)
         CallSummariser.add(.init(owner: "Me", task: "put"), to: &actions)
         XCTAssertEqual(actions.count, 2)
@@ -87,9 +87,9 @@ final class ClaudeSummariserTests: XCTestCase {
         let reply = """
         ```json
         {"headline": "Planning tomorrow's office day", "overview": "Jonny went over tomorrow's meetings.", \
-        "keyPoints": ["Shadee joins the office tomorrow."], "decisions": [], \
+        "keyPoints": ["Elena joins the office tomorrow."], "decisions": [], \
         "actionItems": [{"owner": "Me", "task": "Get an agreement from the chief executive", "due": "2027-01-20"}, \
-        {"owner": "Shadee", "task": "Leave on time", "due": ""}, {"owner": "", "task": "  ", "due": ""}], \
+        {"owner": "Elena", "task": "Leave on time", "due": ""}, {"owner": "", "task": "  ", "due": ""}], \
         "openQuestions": [], "topics": [{"start": "00:49", "title": "Chief executive sign-off"}], \
         "corrections": [{"heard": "closer play", "meant": "close of play"}, {"heard": "ok", "meant": "OK"}]}
         ```
@@ -98,7 +98,7 @@ final class ClaudeSummariserTests: XCTestCase {
         let summary = ClaudeSummariser.parse(String(decoding: wrapper, as: UTF8.self))
         XCTAssertEqual(summary?.headline, "Planning tomorrow's office day")
         XCTAssertEqual(summary?.actionItems, [.init(owner: "Me", task: "Get an agreement from the chief executive", due: "2027-01-20"),
-                                              .init(owner: "Shadee", task: "Leave on time", due: "")])
+                                              .init(owner: "Elena", task: "Leave on time", due: "")])
         XCTAssertEqual(summary?.topics, [.init(offset: 49, title: "Chief executive sign-off")])
         XCTAssertEqual(summary?.corrections, [.init(heard: "closer play", meant: "close of play")], "too-short fixes are ignored")
         XCTAssertEqual(summary?.writer, ClaudeSummariser.writer)
@@ -125,9 +125,9 @@ final class ClaudeSummariserTests: XCTestCase {
         var t = CallTranscript(appName: "Microsoft Teams", started: start)
         t.add(speaker: "Me", text: "I have to get sign-off by Wednesday.", at: start.addingTimeInterval(3))
         t.add(speaker: "Sarah Jones", text: "Great.", at: start.addingTimeInterval(9))
-        let prompt = ClaudeSummariser.prompt(for: t, terms: ["Shadee"])
+        let prompt = ClaudeSummariser.prompt(for: t, terms: ["Elena"])
         XCTAssertTrue(prompt.contains("Other speakers: Sarah Jones."))
-        XCTAssertTrue(prompt.contains("spelled correctly: Shadee."))
+        XCTAssertTrue(prompt.contains("spelled correctly: Elena."))
         XCTAssertTrue(prompt.contains("real follow-ups"))
         XCTAssertTrue(prompt.hasSuffix("Me (00:03): I have to get sign-off by Wednesday.\nSarah Jones (00:09): Great."))
     }

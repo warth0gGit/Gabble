@@ -856,8 +856,8 @@ final class CallController: ObservableObject {
     /// The chip for someone Warble is still working out.
     static let analyzingLabel = "Analyzing\u{2026}"
 
-    /// First names for the chips ("Jala"), with a surname initial when two
-    /// people share a first name ("Jonathan Y", "Jonathan S"). Labels like
+    /// First names for the chips ("Rosa"), with a surname initial when two
+    /// people share a first name ("Jonathan R", "Jonathan S"). Labels like
     /// "Speaker 2" stay as they are. Pure, unit tested.
     static func chipNames(_ names: [String]) -> [String: String] {
         func parts(_ name: String) -> [String] { name.split(separator: " ").map(String.init) }

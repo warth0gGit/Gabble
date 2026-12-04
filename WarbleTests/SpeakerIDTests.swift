@@ -68,19 +68,19 @@ final class VoiceUndoTests: XCTestCase {
     @MainActor
     func testRecordingsFromBeforeLabelsCanStillBeUndone() throws {
         // A voiceprints.json written by build 40 (no labels) or older (no samples).
-        let json = #"[{"id":"7C6B2E4A-1B1C-4F57-9C5E-2D7E2B9C0A11","name":"Shadee","embedding":[1,0,0],"updated":0},"#
-            + #"{"id":"8C6B2E4A-1B1C-4F57-9C5E-2D7E2B9C0A11","name":"Jala","embedding":[0,1,0],"updated":0,"samples":[[0,1,0]]}]"#
+        let json = #"[{"id":"7C6B2E4A-1B1C-4F57-9C5E-2D7E2B9C0A11","name":"Elena","embedding":[1,0,0],"updated":0},"#
+            + #"{"id":"8C6B2E4A-1B1C-4F57-9C5E-2D7E2B9C0A11","name":"Rosa","embedding":[0,1,0],"updated":0,"samples":[[0,1,0]]}]"#
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".json")
         defer { try? FileManager.default.removeItem(at: url) }
         try Data(json.utf8).write(to: url)
         let store = VoiceprintStore(fileURL: url)
         XCTAssertEqual(store.voices.count, 2)
-        let added = store.remember(name: "Shadee", embedding: [1, 0.1, 0])
+        let added = store.remember(name: "Elena", embedding: [1, 0.1, 0])
         XCTAssertEqual(store.voices.first?.prints.count, 2, "the old recording is kept")
         store.unlearn(added!)
         XCTAssertEqual(store.voices.first?.prints, [[1, 0, 0]])
-        let jala = store.remember(name: "Jala", embedding: [0.1, 1, 0])
-        store.unlearn(jala!)
+        let rosa = store.remember(name: "Rosa", embedding: [0.1, 1, 0])
+        store.unlearn(rosa!)
         XCTAssertEqual(store.voices.last?.prints, [[0, 1, 0]])
     }
 }

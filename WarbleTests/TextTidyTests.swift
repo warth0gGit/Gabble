@@ -132,7 +132,7 @@ final class SmartCleanupTests: XCTestCase {
 
     func testShortCleanDictationsSkipTheModel() {
         XCTAssertTrue(SmartCleanup.isAlreadyTidy(raw: "sounds good see you then", basic: "Sounds good see you then"))
-        XCTAssertTrue(SmartCleanup.isAlreadyTidy(raw: "um thanks Shadee", basic: "Thanks Shadee"))
+        XCTAssertTrue(SmartCleanup.isAlreadyTidy(raw: "um thanks Elena", basic: "Thanks Elena"))
         // Corrections, numbers and verbal tics still go to Apple Intelligence.
         XCTAssertFalse(SmartCleanup.isAlreadyTidy(raw: "meet tuesday no wednesday", basic: "Meet tuesday no wednesday"))
         XCTAssertFalse(SmartCleanup.isAlreadyTidy(raw: "build twenty is ready", basic: "Build twenty is ready"))

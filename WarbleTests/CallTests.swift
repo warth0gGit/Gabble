@@ -337,12 +337,12 @@ final class SystemAudioTapTests: XCTestCase {
 @MainActor
 final class ChipNameTests: XCTestCase {
     func testFirstNamesWithInitialsOnlyWhenNeeded() {
-        let names = CallController.chipNames(["Shadee Young", "Jonathan Young", "Jonathan Smith", "Speaker 2", "Jala"])
-        XCTAssertEqual(names["Shadee Young"], "Shadee")
-        XCTAssertEqual(names["Jonathan Young"], "Jonathan Y")
+        let names = CallController.chipNames(["Elena Reed", "Jonathan Reed", "Jonathan Smith", "Speaker 2", "Rosa"])
+        XCTAssertEqual(names["Elena Reed"], "Elena")
+        XCTAssertEqual(names["Jonathan Reed"], "Jonathan R")
         XCTAssertEqual(names["Jonathan Smith"], "Jonathan S")
         XCTAssertEqual(names["Speaker 2"], "Speaker 2")
-        XCTAssertEqual(names["Jala"], "Jala")
+        XCTAssertEqual(names["Rosa"], "Rosa")
     }
 
     func testABigCallShowsEveryoneSoNoOneIsHidden() {

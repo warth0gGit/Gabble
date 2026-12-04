@@ -38,7 +38,7 @@ final class LiveSpeakerNamingTests: XCTestCase {
         let voices = [voice("S1", 0, 7), voice("S2", 7, 14)]
         let list = CallController.liveSpeakers(meTalking: false, meLevel: 0, meThreshold: 0.02, othersTalking: true,
                                                voices: voices, asking: nil,
-                                               name: { $0 == "S1" ? "Jordan Smith" : "Shadee" },
+                                               name: { $0 == "S1" ? "Jordan Smith" : "Elena" },
                                                confidence: ["S1": .tentative, "S2": .recognised])
         XCTAssertEqual(list.map(\.isTentative), [false, true, false])
         XCTAssertEqual(list[1].fullName, "Jordan Smith")

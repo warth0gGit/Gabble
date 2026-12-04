@@ -74,7 +74,7 @@ final class LexiconStoreTests: XCTestCase {
         let store = makeStore()
         store.isKnownWord = { _ in false }
         store.learnFromCorrection(original: "I'm just going to see whether this works fine",
-                                  edited: "Shadee is coming over later today")
+                                  edited: "Elena is coming over later today")
         XCTAssertTrue(store.entries.isEmpty)
     }
 

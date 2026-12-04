@@ -17,30 +17,30 @@ final class VoiceMatcherTests: XCTestCase {
     }
 
     func testOnlyAClearMatchIsNamed() {
-        let shadee = Voiceprint(name: "Shadee Young", embedding: voice(0))
+        let elena = Voiceprint(name: "Elena Reed", embedding: voice(0))
         let sarah = Voiceprint(name: "Sarah", embedding: voice(1))
-        // Shadee herself, a little different from last time.
-        XCTAssertEqual(VoiceMatcher.match(voice(0, blend: 2, amount: 0.3), known: [shadee, sarah]), "Shadee Young")
+        // Elena herself, a little different from last time.
+        XCTAssertEqual(VoiceMatcher.match(voice(0, blend: 2, amount: 0.3), known: [elena, sarah]), "Elena Reed")
         // A colleague who only sounds a bit like her: ask instead.
-        XCTAssertNil(VoiceMatcher.match(voice(0, blend: 3, amount: 2), known: [shadee, sarah]))
+        XCTAssertNil(VoiceMatcher.match(voice(0, blend: 3, amount: 2), known: [elena, sarah]))
         // Someone else entirely.
-        XCTAssertNil(VoiceMatcher.match(voice(4), known: [shadee, sarah]))
+        XCTAssertNil(VoiceMatcher.match(voice(4), known: [elena, sarah]))
         // Close to two people on file: too close to call.
-        XCTAssertNil(VoiceMatcher.match(voice(0, blend: 1, amount: 0.9), known: [shadee, sarah]))
+        XCTAssertNil(VoiceMatcher.match(voice(0, blend: 1, amount: 0.9), known: [elena, sarah]))
         XCTAssertNil(VoiceMatcher.match(voice(0), known: []))
     }
 
     func testANewVoiceMidCallIsSomeoneAlreadyOnIt() {
-        let shadee = Voiceprint(name: "Shadee Young", embedding: voice(0))
-        let jala = Voiceprint(name: "Jala", embedding: voice(1))
-        // Jala's voice drifted partway between her and Shadee, slightly nearer Shadee.
+        let elena = Voiceprint(name: "Elena Reed", embedding: voice(0))
+        let rosa = Voiceprint(name: "Rosa", embedding: voice(1))
+        // Rosa's voice drifted partway between her and Elena, slightly nearer Elena.
         let drifted = voice(1, blend: 0, amount: 1.1)
-        XCTAssertEqual(VoiceMatcher.matchInCall(drifted, onCall: [jala], saved: [shadee]), "Jala")
-        // Shadee really joins: a near-perfect match to her beats a loose one to Jala.
-        XCTAssertEqual(VoiceMatcher.matchInCall(voice(0, blend: 2, amount: 0.1), onCall: [jala], saved: [shadee, jala]),
-                       "Shadee Young")
+        XCTAssertEqual(VoiceMatcher.matchInCall(drifted, onCall: [rosa], saved: [elena]), "Rosa")
+        // Elena really joins: a near-perfect match to her beats a loose one to Rosa.
+        XCTAssertEqual(VoiceMatcher.matchInCall(voice(0, blend: 2, amount: 0.1), onCall: [rosa], saved: [elena, rosa]),
+                       "Elena Reed")
         // Nobody on the call yet: the usual rules.
-        XCTAssertEqual(VoiceMatcher.matchInCall(voice(0), onCall: [], saved: [shadee]), "Shadee Young")
+        XCTAssertEqual(VoiceMatcher.matchInCall(voice(0), onCall: [], saved: [elena]), "Elena Reed")
     }
 
     func testAFifthPersonOnABigCallIsNotFoldedIntoTheFirstFour() {

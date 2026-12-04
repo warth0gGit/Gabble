@@ -135,7 +135,7 @@ actor ParakeetService {
     /// Word List boosting settings. The library's default "acoustic rescue"
     /// pass swaps in a Word List term wherever the audio vaguely resembles it,
     /// even when the spelling is nothing alike. With a short Word List that turns
-    /// ordinary words into a name ("see whether" became "Shadee"); the library
+    /// ordinary words into a name (a short name on the list replaced "see whether"); the library
     /// notes this (#702) and recommends switching the pass off for short lists.
     /// A term is still swapped in when the word heard is spelt like it or like
     /// one of its "mishears it as" entries, and the audio agrees.
