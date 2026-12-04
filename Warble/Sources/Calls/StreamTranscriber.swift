@@ -1,6 +1,23 @@
 import AVFoundation
 import Speech
 
+enum SpeechEngineError: LocalizedError {
+    case languageNotSupported
+    case noAudioFormat
+    case microphoneUnavailable
+
+    var errorDescription: String? {
+        switch self {
+        case .languageNotSupported:
+            return "Your Mac's language isn't supported by Apple's on-device speech engine yet."
+        case .noAudioFormat:
+            return "Warble couldn't set up the speech engine's audio format."
+        case .microphoneUnavailable:
+            return "Warble couldn't open the microphone."
+        }
+    }
+}
+
 /// On-device transcription of an audio stream that is pushed in buffer by buffer
 /// (used for each side of a call). Thread-safe to feed from an audio thread.
 final class StreamTranscriber: @unchecked Sendable {

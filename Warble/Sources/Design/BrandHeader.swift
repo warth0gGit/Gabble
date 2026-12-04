@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The fixed band at the top of the IBM Warble window: icon, name, a live status pill
-/// and the "IBM internal use only" label.
+/// The fixed band at the top of the IBM Warble window: icon, name, the Status
+/// pill and the "IBM internal use only" label.
 struct BrandHeader: View {
-    @EnvironmentObject private var dictation: DictationController
+    @EnvironmentObject private var calls: CallController
 
     var body: some View {
         HStack(spacing: 12) {
@@ -21,7 +21,9 @@ struct BrandHeader: View {
             .foregroundStyle(WarbleColor.text)
             .accessibilityElement(children: .combine)
             Spacer()
-            statusPill
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                statusPill(now: context.date)
+            }
             internalUseLabel
         }
         .padding(.horizontal, 18)
@@ -49,28 +51,42 @@ struct BrandHeader: View {
         .accessibilityLabel("IBM internal use only")
     }
 
-    /// Click to start listening hands-free, click again to stop and type what you said,
-    /// just like tapping the dictation key.
-    private var statusPill: some View {
-        let listening = dictation.phase == .listening
+    /// A green dot when nothing is recording, red while recording. Recording
+    /// starts by itself when a watched call app uses the microphone; click to
+    /// start or stop one by hand (a meeting in the room, say).
+    private func statusPill(now: Date) -> some View {
+        let recording = calls.isRecording
         return Button {
-            dictation.toggleHandsFree()
+            calls.toggleTranscribing()
         } label: {
             HStack(spacing: 8) {
-                WaveformRibbon(level: dictation.level, isActive: listening, strands: 4)
-                    .frame(width: 30, height: 16)
-                Text(listening ? "Listening · click to stop" : "Ready · click to talk")
+                Circle()
+                    .fill(recording ? WarbleColor.recording : WarbleColor.ready)
+                    .frame(width: 9, height: 9)
+                Text("Status")
                     .font(.plexCallout.weight(.medium))
-                    .foregroundStyle(listening ? WarbleColor.green : WarbleColor.idle)
+                    .foregroundStyle(WarbleColor.text)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
             .background(WarbleColor.surface, in: Capsule())
-            .overlay(Capsule().strokeBorder(listening ? WarbleColor.green.opacity(0.4) : WarbleColor.line, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(recording ? WarbleColor.recording : WarbleColor.line, lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(listening ? "Click to stop listening and type what you said" : "Click to start listening. Click again when you're done.")
-        .accessibilityLabel(listening ? "Stop listening" : "Start listening")
+        .help(help(recording: recording, now: now))
+        .accessibilityLabel(recording ? "Recording. Click to stop and save." : "Not recording. Click to record by hand.")
+    }
+
+    private func help(recording: Bool, now: Date) -> String {
+        if recording {
+            let seconds = max(0, Int(now.timeIntervalSince(calls.recordingStarted ?? now)))
+            let time = String(format: "%02d:%02d", seconds / 60, seconds % 60)
+            return "Recording \u{00B7} \(time). Click to stop and save. A call also stops by itself when it ends."
+        }
+        if case .asking(let app) = calls.state {
+            return "A \(app) call started. Click to transcribe it."
+        }
+        return "Not recording. Warble picks up calls in Teams, Zoom and your other watched apps by itself. Click only to record something else, like a meeting in the room."
     }
 }

@@ -71,6 +71,48 @@ jobs:
           BUILD=$(grep -E 'CURRENT_PROJECT_VERSION:' project.yml | head -1 | grep -oE '[0-9]+')
           echo "BUILD_NUMBER=$BUILD" >> "$GITHUB_ENV"
 
+      # IBM Warble's pages (Today, Actions, People…) are served by a small
+      # Python program inside the app, so nobody has to install Python. This
+      # is a fixed release of python-build-standalone, checked against its
+      # published hash, trimmed to what the pages need.
+      - name: Bundle Python for the pages
+        env:
+          PY_URL: https://github.com/astral-sh/python-build-standalone/releases/download/20251217/cpython-3.12.12%2B20251217-aarch64-apple-darwin-install_only_stripped.tar.gz
+          PY_SHA256: 341f9fa5d92a019475ac88a90b5a06746245848d3852ed8609751cd2bb8d2b3b
+        run: |
+          set -euo pipefail
+          APP=build/Build/Products/Release/Warble.app
+          DEPS="$RUNNER_TEMP/python-download"
+          rm -rf "$DEPS" && mkdir -p "$DEPS"
+          curl -fsSL --retry 4 --retry-delay 5 -o "$DEPS/python.tar.gz" "$PY_URL"
+          echo "$PY_SHA256  $DEPS/python.tar.gz" | shasum -a 256 -c -
+          tar -xzf "$DEPS/python.tar.gz" -C "$DEPS"
+          PY="$DEPS/python"
+          LIB="$PY/lib/python3.12"
+          # Not needed by the pages: Tk, IDLE, pip, 2to3, tests, headers, docs.
+          rm -rf "$PY/include" "$PY/share" "$PY/lib/pkgconfig" \
+                 "$PY"/lib/libtcl* "$PY"/lib/libtk* "$PY"/lib/tcl* "$PY"/lib/tk* "$PY"/lib/itcl* "$PY"/lib/thread* \
+                 "$LIB"/site-packages/* "$LIB"/config-3.12-darwin \
+                 "$LIB"/idlelib "$LIB"/tkinter "$LIB"/turtledemo "$LIB"/turtle.py "$LIB"/ensurepip \
+                 "$LIB"/lib2to3 "$LIB"/pydoc_data "$LIB"/test "$LIB"/lib-dynload/_tkinter*
+          find "$PY/bin" -mindepth 1 ! -name python3.12 ! -name python3 -exec rm -f {} +
+          find "$PY" -name __pycache__ -type d -prune -exec rm -rf {} +
+          DEST="$APP/Contents/Resources/python"
+          rm -rf "$DEST"
+          ditto "$PY" "$DEST"
+          # Each program and library in it gets its own signature first
+          # (without the hardened runtime, so Python can load its own
+          # libraries), then the app is sealed again around it.
+          for f in "$DEST"/bin/python3.12 "$DEST"/lib/*.dylib "$DEST"/lib/python3.12/lib-dynload/*.so; do
+            codesign --force --sign - --timestamp=none "$f"
+          done
+          echo "Programs and libraries in the bundled Python:"
+          find "$DEST" -type f -print0 | xargs -0 file | grep -c 'Mach-O'
+          codesign --force --sign - --options runtime --entitlements Warble/Warble.entitlements --timestamp=none "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          "$DEST/bin/python3" -B -I -c 'import sys; print("Bundled Python", sys.version)'
+          du -sh "$DEST" "$APP"
+
       # Signs every build with the same certificate (the WARBLE_SIGNING_P12
       # secret), so macOS sees each new build as the same app and keeps its
       # permissions (Accessibility, call audio). Without the secret the build
@@ -116,6 +158,13 @@ jobs:
             echo "::warning::Signing with the Warble certificate failed: the app stays ad-hoc signed"
             echo "SIGNED_WITH=ad-hoc (signing with the certificate failed)" >> "$GITHUB_ENV"
           fi
+
+      # Starts the pages from the finished app on made-up notes, as IBM
+      # Warble does when it opens, and checks they answer.
+      - name: Smoke-test the pages
+        run: |
+          APP=build/Build/Products/Release/Warble.app
+          "$APP/Contents/Resources/python/bin/python3" -B -I DashboardTests/smoke.py "$APP"
 
       - name: Zip the app
         run: |

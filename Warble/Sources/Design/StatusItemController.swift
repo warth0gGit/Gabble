@@ -2,11 +2,10 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// The menu bar icon. Click it to start transcribing (a call, or a meeting
-/// in the room), click again to stop and save; or, if you choose in
-/// Settings, to start and stop dictating as before.
-/// Right-click (or Control-click) for a small menu with everything else.
-/// Clicking never brings Warble to the front, so the text goes to the app you were using.
+/// The menu bar wave. Click it to start recording (the call in a watched app,
+/// or a meeting in the room), click again to stop and save. Calls in watched
+/// apps are picked up by themselves. Right-click (or Control-click) for a
+/// small menu, with Paste into Inbox.
 @MainActor
 final class StatusItemController: NSObject {
     static let shared = StatusItemController()
@@ -16,17 +15,15 @@ final class StatusItemController: NSObject {
 
     private var statusItem: NSStatusItem?
     private var appState: AppState?
-    private var dictation: DictationController?
     private var calls: CallController?
     private var permissions: PermissionsManager?
     private var cancellables: Set<AnyCancellable> = []
     private var animationTimer: Timer?
+    private var note: NSPopover?
 
-    func install(appState: AppState, dictation: DictationController, calls: CallController,
-                 permissions: PermissionsManager) {
+    func install(appState: AppState, calls: CallController, permissions: PermissionsManager) {
         guard statusItem == nil else { return }
         self.appState = appState
-        self.dictation = dictation
         self.calls = calls
         self.permissions = permissions
 
@@ -39,14 +36,6 @@ final class StatusItemController: NSObject {
         statusItem = item
 
         // @Published fires before the value changes, so read the new state on the next run loop turn.
-        appState.$dictationEnabled
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.stateChanged() }
-            .store(in: &cancellables)
-        dictation.$phase
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.stateChanged() }
-            .store(in: &cancellables)
         calls.$state
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.stateChanged() }
@@ -57,11 +46,10 @@ final class StatusItemController: NSObject {
 
     // MARK: - Drawing
 
-    private var isListening: Bool { dictation?.phase == .listening }
-    private var isTranscribingCall: Bool { calls?.isRecording == true }
+    private var isRecording: Bool { calls?.isRecording == true }
 
     private func stateChanged() {
-        if isListening || isTranscribingCall {
+        if isRecording {
             if animationTimer == nil {
                 let timer = Timer(timeInterval: 1.0 / 24.0, repeats: true) { [weak self] _ in
                     MainActor.assumeIsolated { self?.redraw() }
@@ -77,102 +65,66 @@ final class StatusItemController: NSObject {
     }
 
     private func redraw() {
-        guard let button = statusItem?.button, let dictation else { return }
+        guard let button = statusItem?.button else { return }
         let time = Date().timeIntervalSinceReferenceDate
-        // During a call the wave moves gently on its own; dictation follows your voice.
-        let level = isListening ? dictation.level : 0.35 + 0.15 * sin(time * 2)
-        button.image = MenuBarIcon.image(
-            time: time,
-            listening: isListening || isTranscribingCall,
-            enabled: dictation.phase == .idle || isListening,
-            level: level
-        )
-        let tip: String
-        switch dictation.phase {
-        case .listening: tip = "Listening. Click to stop and type what you said."
-        case .processing: tip = "Tidying up your words…"
-        case .preparing(let message): tip = message
-        case .idle:
-            if isTranscribingCall {
-                tip = clickTranscribes ? "Transcribing. Click to stop and save." : "Transcribing this call. Right-click to stop."
-            } else {
-                tip = clickTranscribes ? "Click to start transcribing. Right-click for more."
-                                       : "Click to start dictating. Right-click for more."
-            }
-        }
-        button.toolTip = tip
-        let label = isListening ? "Warble, listening" : isTranscribingCall ? "Warble, transcribing a call" : "Warble"
-        button.setAccessibilityLabel(label)
+        // While recording the wave moves gently on its own.
+        let level = 0.35 + 0.15 * sin(time * 2)
+        button.image = MenuBarIcon.image(time: time, listening: isRecording, enabled: true, level: level)
+        button.toolTip = isRecording
+            ? "Recording. Click to stop and save."
+            : "Calls in your watched apps are recorded by themselves. Click to record something else, like a meeting in the room. Right-click for more."
+        button.setAccessibilityLabel(isRecording ? "IBM Warble, recording" : "IBM Warble")
     }
 
     // MARK: - Clicks
-
-    private var clickTranscribes: Bool { appState?.menuBarClick != .dictate }
 
     @objc private func buttonClicked(_ sender: NSStatusBarButton) {
         let event = NSApp.currentEvent
         if event?.type == .rightMouseUp || event?.modifierFlags.contains(.control) == true {
             showMenu()
-        } else if clickTranscribes {
-            // While dictating, a click still finishes the dictation.
-            if dictation?.phase == .idle { calls?.toggleTranscribing() } else { dictation?.toggleHandsFree() }
         } else {
-            dictation?.toggleHandsFree()
+            calls?.toggleTranscribing()
         }
-    }
-
-    @objc private func toggleDictation() {
-        dictation?.toggleHandsFree()
-    }
-
-    @objc private func toggleShortcut() {
-        appState?.dictationEnabled.toggle()
     }
 
     private func showMenu() {
-        guard let statusItem, let appState, let dictation else { return }
+        guard let statusItem, let calls else { return }
         permissions?.refresh()
         let menu = NSMenu()
 
-        let hint = NSMenuItem(title: clickTranscribes ? "Click the wave to start or stop transcribing"
-                                                      : "Click the wave to start or stop dictating",
-                              action: nil, keyEquivalent: "")
+        let hint = NSMenuItem(title: "Calls in your watched apps are recorded by themselves", action: nil, keyEquivalent: "")
         hint.isEnabled = false
         menu.addItem(hint)
 
-        if clickTranscribes {
-            let dictate = NSMenuItem(title: dictation.phase == .idle ? "Start dictating" : "Stop dictating",
-                                     action: #selector(toggleDictation), keyEquivalent: "")
-            dictate.image = NSImage(systemSymbolName: "mic", accessibilityDescription: nil)
-            dictate.target = self
-            menu.addItem(dictate)
-        }
-
-        let shortcut = NSMenuItem(title: "Hold the \(appState.dictationKey.displayName) to talk", action: #selector(toggleShortcut), keyEquivalent: "")
-        shortcut.target = self
-        shortcut.state = appState.dictationEnabled ? .on : .off
-        menu.addItem(shortcut)
-
-        if calls?.isRecording == true {
-            menu.addItem(.separator())
-            let stop = NSMenuItem(title: "Stop transcribing this call", action: #selector(stopCall), keyEquivalent: "")
+        if calls.isRecording {
+            let stop = NSMenuItem(title: "Stop and save this recording", action: #selector(stopCall), keyEquivalent: "")
             stop.image = NSImage(systemSymbolName: "stop.circle", accessibilityDescription: nil)
             stop.target = self
             menu.addItem(stop)
-            let next = NSMenuItem(title: "New call started: save the last one, keep transcribing", action: #selector(nextCall), keyEquivalent: "")
+            let next = NSMenuItem(title: "New call started: save the last one, keep recording", action: #selector(nextCall), keyEquivalent: "")
             next.image = NSImage(systemSymbolName: "forward.end", accessibilityDescription: nil)
             next.target = self
             menu.addItem(next)
         } else {
-            menu.addItem(.separator())
-            let title = calls?.canTranscribeActiveCall == true ? "Transcribe this call" : "Start transcribing"
+            let title = calls.canTranscribeActiveCall ? "Transcribe this call" : "Start recording"
             let start = NSMenuItem(title: title, action: #selector(startCall), keyEquivalent: "")
             start.image = NSImage(systemSymbolName: "waveform", accessibilityDescription: nil)
             start.target = self
             menu.addItem(start)
         }
 
-        if let error = dictation.lastError {
+        menu.addItem(.separator())
+        let paste = NSMenuItem(title: "Paste into Inbox", action: #selector(pasteIntoInbox), keyEquivalent: "")
+        paste.image = NSImage(systemSymbolName: "tray.and.arrow.down", accessibilityDescription: nil)
+        paste.toolTip = "Saves what you copied (files, a link or some text) to the Inbox in your notes."
+        paste.target = self
+        menu.addItem(paste)
+        let inbox = NSMenuItem(title: "Show my Inbox", action: #selector(showInbox), keyEquivalent: "")
+        inbox.image = NSImage(systemSymbolName: "tray", accessibilityDescription: nil)
+        inbox.target = self
+        menu.addItem(inbox)
+
+        if let error = calls.lastError {
             menu.addItem(.separator())
             let item = NSMenuItem(title: Self.shorten(error), action: nil, keyEquivalent: "")
             item.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: "Problem")
@@ -182,25 +134,18 @@ final class StatusItemController: NSObject {
         }
 
         if permissions?.allRequiredGranted == false {
-            let item = NSMenuItem(title: "Approve permissions…", action: #selector(openWindow), keyEquivalent: "")
+            menu.addItem(.separator())
+            let item = NSMenuItem(title: "Approve permissions\u{2026}", action: #selector(openWindow), keyEquivalent: "")
             item.image = NSImage(systemSymbolName: "lock.shield", accessibilityDescription: nil)
             item.target = self
             menu.addItem(item)
         }
 
-        if !dictation.lastResult.isEmpty {
-            menu.addItem(.separator())
-            let copy = NSMenuItem(title: "Copy last dictation", action: #selector(copyLast), keyEquivalent: "")
-            copy.target = self
-            copy.toolTip = dictation.lastResult
-            menu.addItem(copy)
-        }
-
         menu.addItem(.separator())
-        let open = NSMenuItem(title: "Open Warble…", action: #selector(openWindow), keyEquivalent: ",")
+        let open = NSMenuItem(title: "Open IBM Warble\u{2026}", action: #selector(openWindow), keyEquivalent: ",")
         open.target = self
         menu.addItem(open)
-        let quit = NSMenuItem(title: "Quit Warble", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit IBM Warble", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
 
         // Attach the menu just for this click, so a normal click stays a toggle.
@@ -221,10 +166,42 @@ final class StatusItemController: NSObject {
         calls?.toggleTranscribing()
     }
 
-    @objc private func copyLast() {
-        guard let text = dictation?.lastResult, !text.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+    private var inboxFolder: URL? {
+        appState.map { SecondBrain.inbox(vault: SecondBrain.vault(masterFolder: $0.masterFolderPath)) }
+    }
+
+    @objc private func pasteIntoInbox() {
+        guard let inboxFolder else { return }
+        do {
+            show(note: try Inbox.paste(to: inboxFolder))
+        } catch {
+            show(note: error.localizedDescription)
+        }
+    }
+
+    @objc private func showInbox() {
+        if let inboxFolder { Inbox.show(inboxFolder) }
+    }
+
+    /// A short note under the menu bar wave that goes away by itself.
+    private func show(note text: String) {
+        guard let button = statusItem?.button else { return }
+        note?.close()
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView:
+            Text(text)
+                .font(.plexCallout)
+                .frame(maxWidth: 300, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(12)
+        )
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        note = popover
+        Task { [weak popover] in
+            try? await Task.sleep(for: .seconds(3))
+            popover?.close()
+        }
     }
 
     @objc private func openWindow() {
@@ -237,7 +214,7 @@ final class StatusItemController: NSObject {
     }
 
     private static func shorten(_ text: String) -> String {
-        text.count > 60 ? String(text.prefix(57)) + "…" : text
+        text.count > 60 ? String(text.prefix(57)) + "\u{2026}" : text
     }
 }
 

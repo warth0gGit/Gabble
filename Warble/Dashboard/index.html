@@ -1,0 +1,900 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IBM Warble</title>
+<style>
+/* IBM Warble pages: Carbon Gray 100 (dark) and White (light) themes, IBM Plex. Served by server.py. */
+@font-face{font-family:"IBM Plex Sans";font-weight:300;src:url(/fonts/IBMPlexSans-Light.ttf) format("truetype")}
+@font-face{font-family:"IBM Plex Sans";font-weight:400;src:url(/fonts/IBMPlexSans-Regular.ttf) format("truetype")}
+@font-face{font-family:"IBM Plex Sans";font-weight:500;src:url(/fonts/IBMPlexSans-Medium.ttf) format("truetype")}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;src:url(/fonts/IBMPlexSans-SemiBold.ttf) format("truetype")}
+:root{--sans:"IBM Plex Sans","Helvetica Neue",Arial,sans-serif;--mono:"IBM Plex Mono",Menlo,monospace;--red:#da1e28}
+[data-theme=dark]{--page:#161616;--bg:#161616;--layer:#262626;--layer2:#393939;--line:#393939;--text:#f4f4f4;--text2:#c6c6c6;--helper:#8d8d8d;--accent:#4589ff;--accentbg:rgba(69,137,255,.14);--link:#78a9ff;--ok:#42be65;--okbg:rgba(66,190,101,.14);--amber:#f1c21b;--amberbg:rgba(241,194,27,.14);--danger:#ff8389;--dangerbg:rgba(250,77,86,.16);--field:#262626;--fieldline:#6f6f6f;--shadow:rgba(0,0,0,.45);color-scheme:dark}
+[data-theme=light]{--page:#ffffff;--bg:#ffffff;--layer:#f4f4f4;--layer2:#e0e0e0;--line:#e0e0e0;--text:#161616;--text2:#525252;--helper:#6f6f6f;--accent:#0f62fe;--accentbg:#edf5ff;--link:#0f62fe;--ok:#198038;--okbg:#defbe6;--amber:#8e6a00;--amberbg:#fcf4d6;--danger:#da1e28;--dangerbg:#fff1f1;--field:#f4f4f4;--fieldline:#8d8d8d;--shadow:rgba(0,0,0,.18);color-scheme:light}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--page);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.45;letter-spacing:.16px;-webkit-font-smoothing:antialiased}
+h1,h2,h3{margin:0;font-weight:400}
+h3{font-size:15px;font-weight:600}
+p{margin:0;max-width:78ch}
+ul{margin:0}
+.muted{color:var(--text2)} .helper{color:var(--helper);font-size:12px}
+.eyebrow,.lbl{font-family:var(--mono);font-size:11px;letter-spacing:.32px;text-transform:uppercase}
+.eyebrow{color:var(--link)} .lbl{color:var(--helper)}
+button,input,select,textarea{font:inherit;letter-spacing:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:default;opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+a{color:var(--link);text-decoration:none;cursor:pointer} a:hover{text-decoration:underline}
+.ico{width:16px;height:16px;flex:none}
+/* browser-only top bar (inside IBM Warble the window has its own sidebar) */
+nav.web{display:flex;gap:2px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--layer);position:sticky;top:0;z-index:5;flex-wrap:wrap}
+nav.web b{font-weight:600;margin-right:12px} nav.web b span{font-weight:400}
+nav.web button{border:0;background:none;padding:6px 10px;border-radius:4px;color:var(--text)}
+nav.web button[aria-current=true]{background:var(--accent);color:#fff}
+body.app nav.web{display:none}
+main.page{padding:24px 28px 48px;display:grid;gap:16px;align-content:start;max-width:1240px}
+.ph{display:flex;align-items:center;gap:12px;flex-wrap:wrap} .ph h2{font-size:24px;font-weight:300}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{background:var(--layer);border:1px solid var(--line);padding:14px 16px;display:grid;gap:8px;align-content:start;min-width:0}
+.ch{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.focus{background:var(--accentbg);border-left:3px solid var(--accent)}
+.row{display:flex;gap:10px;align-items:flex-start;padding:9px 0;border-bottom:1px solid var(--line);position:relative}
+.row:last-child{border-bottom:0}
+.row .txt{flex:1;min-width:0;overflow-wrap:anywhere}
+.chk{width:16px;height:16px;border:1.5px solid var(--helper);background:none;flex:none;margin-top:2px;padding:0;display:grid;place-items:center;border-radius:0}
+.chk.on{background:var(--accent);border-color:var(--accent)} .chk.on::after{content:"";width:8px;height:4px;border:2px solid #fff;border-top:0;border-right:0;transform:rotate(-45deg) translate(1px,-1px)}
+.struck{text-decoration:line-through;opacity:.5}
+.tag{font-size:11px;padding:1px 8px;border-radius:999px;background:var(--layer2);color:var(--text2);white-space:nowrap}
+.tag.due{background:var(--dangerbg);color:var(--danger)}
+.tag.blue{background:var(--accentbg);color:var(--link)}
+.tag.green{background:var(--okbg);color:var(--ok)}
+.tag.amber{background:var(--amberbg);color:var(--amber)}
+.more{border:0;background:none;color:var(--helper);padding:0 4px;font-size:16px;line-height:18px;border-radius:3px;opacity:0}
+.row:hover .more,.more:focus-visible,.more[aria-expanded=true]{opacity:1}
+.more:hover{background:var(--layer2);color:var(--text)}
+.btn{border:0;background:var(--accent);color:#fff;padding:8px 14px;white-space:nowrap}
+.btn.ghost{background:none;color:var(--link);border:1px solid var(--line)}
+.btn.small{padding:4px 10px;font-size:12px}
+.two{display:grid;grid-template-columns:1.35fr 1fr;gap:14px;align-items:start}
+.two.even{grid-template-columns:1fr 1fr}
+.av{width:30px;height:30px;border-radius:50%;background:var(--layer2);display:grid;place-items:center;font-size:12px;font-weight:600;flex:none}
+.chips{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.chip{border:1px solid var(--line);background:var(--bg);color:var(--text2);border-radius:999px;padding:3px 12px;font-size:12px}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+a.chip:hover{text-decoration:none;border-color:var(--accent)}
+.segb{display:inline-flex;border:1px solid var(--line)}
+.segb button{border:0;background:none;color:var(--text2);padding:4px 10px;font-size:12px}
+.segb button[aria-pressed=true]{background:var(--accent);color:#fff}
+.field{display:flex;align-items:center;gap:8px;background:var(--field);border:1px solid transparent;border-bottom-color:var(--fieldline);padding:0 12px;height:40px;min-width:0}
+.field input,.field select,.field textarea{flex:1;min-width:0;border:0;background:none;outline:none;height:100%}
+.field textarea{resize:none;padding:10px 0;line-height:1.4}
+input::placeholder,textarea::placeholder{color:var(--helper)}
+.addrow{display:flex;gap:8px}
+.set{display:grid;background:var(--layer);border:1px solid var(--line)}
+.set>.row{padding:12px 16px;justify-content:space-between;align-items:center;gap:16px}
+/* People and Meetings lists */
+.plist{padding:6px;display:grid;gap:2px;max-height:calc(100vh - 160px);overflow:auto}
+.prow{display:flex;gap:10px;align-items:center;border:0;background:none;padding:8px;text-align:left;width:100%;border-left:3px solid transparent;color:var(--text)}
+.prow:hover{background:var(--layer2)}
+.prow.sel{background:var(--accentbg);border-left-color:var(--accent)}
+.prow .nm{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.aisum{background:var(--accentbg);border-left:3px solid var(--accent);padding:12px 14px;display:grid;gap:8px}
+.aisum ul{padding-left:18px;display:grid;gap:5px}
+details.fold>summary{cursor:pointer;color:var(--text2);font-size:13px;list-style:none;padding:4px 0}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"▸ ";color:var(--helper)} details.fold[open]>summary::before{content:"▾ "}
+.fpanel{background:var(--bg);border:1px solid var(--line);padding:18px 20px;display:grid;gap:14px;align-content:start;min-width:0}
+.tl{display:grid;grid-template-columns:86px 1fr;gap:8px 12px;font-size:13px}
+.tl .d{font-family:var(--mono);font-size:12px;color:var(--helper)}
+/* Insights */
+.ins-h{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:end}
+.overview{font-size:15px;color:var(--text2);max-width:80ch}
+.ins{display:grid;grid-template-columns:290px 1fr;gap:14px;align-items:start}
+.prio{display:flex;gap:10px;padding:10px 10px 10px 8px;border-left:3px solid transparent;cursor:pointer;align-items:flex-start}
+.prio:hover{background:var(--layer2)}
+.prio.sel{background:var(--accentbg);border-left-color:var(--accent)}
+.prio .t{display:flex;gap:6px;align-items:baseline;justify-content:space-between}
+.prio .snip{font-size:12px;color:var(--text2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.dot{width:8px;height:8px;border-radius:50%;flex:none;display:inline-block;background:var(--helper)}
+.dot.red{background:var(--danger)} .dot.amber{background:var(--amber)} .dot.green{background:var(--ok)}
+.st{font-size:12px;white-space:nowrap;color:var(--helper)} .st.red{color:var(--danger)} .st.amber{color:var(--amber)} .st.green{color:var(--ok)}
+.kick{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--text2);flex-wrap:wrap}
+.rag{padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--layer2);color:var(--text2)}
+.rag.red{background:var(--dangerbg);color:var(--danger)} .rag.amber{background:var(--amberbg);color:var(--amber)} .rag.green{background:var(--okbg);color:var(--ok)}
+.ftitle{font-size:22px;font-weight:400} .fhead{font-weight:600}
+.next{background:var(--layer);border-left:3px solid var(--ok);padding:12px 14px;display:grid;gap:10px}
+.next .top{display:flex;gap:14px;align-items:flex-start;justify-content:space-between}
+.ms{display:flex;gap:10px;align-items:baseline;border-top:1px solid var(--line);padding-top:8px;font-size:13px;flex-wrap:wrap}
+.sumgrid{display:grid;gap:12px}
+.sumgrid .lbl{display:block;margin-bottom:4px}
+.sumgrid ul{padding-left:18px;display:grid;gap:5px}
+.sumgrid .when{font-family:var(--mono);font-size:12px;color:var(--helper);margin-right:6px}
+.worry li::marker{color:var(--danger)}
+.spin{width:14px;height:14px;border:2px solid var(--layer2);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;display:inline-block;vertical-align:middle;flex:none}
+@keyframes spin{to{transform:rotate(360deg)}}
+/* Inbox strip */
+.inbox{display:flex;align-items:center;gap:12px;border:1.5px dashed var(--fieldline);padding:10px 14px;background:var(--bg)}
+.inbox.over{border-color:var(--accent);background:var(--accentbg)}
+.inbox .ib{width:32px;height:32px;display:grid;place-items:center;background:var(--accentbg);color:var(--link);font-size:17px;flex:none}
+#dropnote{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:var(--accent);color:#fff;padding:8px 16px;font-weight:600;z-index:60;box-shadow:0 8px 24px var(--shadow)}
+/* Ask */
+.chat{display:grid;gap:12px;max-width:780px}
+.msg{display:grid}
+.bubble{padding:12px 14px;background:var(--layer);border:1px solid var(--line);overflow-wrap:anywhere}
+.msg.me .bubble{background:var(--accentbg);border-color:transparent;justify-self:end;max-width:75%}
+.bubble p{margin:0 0 6px} .bubble p:last-child{margin:0} .bubble ul,.bubble ol{padding-left:18px;margin:4px 0;display:grid;gap:3px}
+.bubble .err{color:var(--danger)}
+.chatform{display:flex;gap:8px;align-items:flex-end}
+.chatform .field{flex:1;height:auto;min-height:46px}
+/* drag to reorder */
+.grip{cursor:grab;color:var(--helper);flex:none;width:10px;height:15px;margin-top:3px;background:radial-gradient(circle,currentColor 1.25px,transparent 1.6px) 0 0/5px 5px;user-select:none}
+.grip.inl{display:inline-block;vertical-align:-3px;margin:0 3px;cursor:default}
+.row[draggable=true]:hover .grip{color:var(--text)}
+.row.drag-src{opacity:.4}
+.row.drop-above{box-shadow:inset 0 2px 0 var(--accent)}
+.row.drop-below{box-shadow:inset 0 -2px 0 var(--accent)}
+.parse{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-size:12px;background:var(--accentbg);color:var(--link);border-radius:999px;padding:2px 6px 2px 10px}
+.parse button{border:0;background:none;color:inherit;padding:0 2px;font-size:14px;line-height:1}
+.vbars{display:inline-flex;gap:2px;align-items:flex-end;vertical-align:middle;flex:none}
+.vbars i{width:4px;background:var(--layer2);border-radius:1px}
+.vbars i:nth-child(1){height:5px}.vbars i:nth-child(2){height:8px}.vbars i:nth-child(3){height:11px}.vbars i:nth-child(4){height:14px}
+.vbars i.on{background:var(--ok)}
+.vbars.weak i.on{background:var(--amber)}
+.badge{margin-left:auto;background:var(--accent);color:#fff;border-radius:999px;font-size:11px;line-height:18px;padding:0 7px;font-weight:600;flex:none}
+.pop{position:absolute;background:var(--bg);border:1px solid var(--line);box-shadow:0 8px 24px var(--shadow);display:grid;min-width:200px;z-index:50;max-height:320px;overflow:auto}
+.pop button{border:0;background:none;text-align:left;padding:8px 12px;color:var(--text);white-space:nowrap}
+.pop button:hover,.pop button:focus-visible{background:var(--layer2)}
+.pop .grp{font-size:11px;color:var(--helper);padding:8px 12px 2px;text-transform:uppercase;letter-spacing:.3px;font-family:var(--mono)}
+.pop .danger{color:var(--danger)}
+.pop input{border:0;border-bottom:1px solid var(--line);background:var(--field);padding:8px 12px;outline:none}
+#toast{position:fixed;left:50%;bottom:20px;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:var(--text);color:var(--bg);padding:10px 14px;display:flex;gap:14px;align-items:center;box-shadow:0 8px 24px var(--shadow);transition:all .2s;z-index:70;max-width:min(640px,calc(100vw - 32px))}
+#toast.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#toast.err{background:var(--danger);color:#fff}
+#toast button{border:0;background:none;color:inherit;font-weight:600;text-decoration:underline;padding:0}
+.empty{padding:20px;color:var(--text2);text-align:center}
+.banner{border-left:3px solid var(--amber);background:var(--amberbg);padding:10px 14px;color:var(--text)}
+@media (max-width:900px){.two,.two.even,.ins{grid-template-columns:1fr}main.page{padding:18px 16px 40px}}
+</style>
+</head>
+<body>
+<nav class="web" id="webnav" aria-label="Pages"></nav>
+<main class="page" id="page" aria-live="polite"><div class="empty"><span class="spin"></span> Loading your notes…</div></main>
+<div id="toast" role="status"><span id="toastTxt"></span><button id="toastBtn" type="button"></button></div>
+<div id="dropnote" hidden>Drop here to add to your Inbox</div>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const APP = new URLSearchParams(location.search).get("app") === "1";
+document.body.classList.toggle("app", APP);
+const bridge = (cmd, args = {}) => { try { window.webkit.messageHandlers.warble.postMessage({cmd, ...args}); return true; } catch (e) { return false; } };
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+const PAGES = [["today", "Today"], ["actions", "Actions"], ["people", "People"], ["meetings", "Meetings"], ["insights", "Insights"], ["market", "Market"], ["ask", "Ask"], ["housekeeping", "Housekeeping"]];
+let D = null;
+const S = {page: "today", mf: "All", who: "All", person: null, ppMode: "people", group: null, ppQ: "", meet: null, meetQ: "", topic: null,
+  addSel: "", addDate: "", noParse: false, voices: [], asked: new Set(), menu: null, added: new Set(), decAns: {}};
+
+/* ---------------- dates ---------------- */
+const pad = n => String(n).padStart(2, "0");
+const iso = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const todayISO = () => iso(new Date());
+const parseISO = s => { const [y, m, d] = String(s).slice(0, 10).split("-").map(Number); return new Date(y, m - 1, d); };
+const days = s => Math.round((parseISO(s) - today0()) / 864e5);
+const fmt = s => { if (!s) return ""; const d = parseISO(s); return d.toLocaleDateString("en-US", {weekday: "short"}) + " " + d.getDate() + " " + d.toLocaleDateString("en-US", {month: "short"}); };
+const rel = s => { if (!s) return ""; const n = days(s); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : fmt(s); };
+const ago = s => { if (!s) return ""; const n = -days(s); return n <= 0 ? "today" : n === 1 ? "yesterday" : n < 7 ? `${n} days ago` : n < 14 ? "last week" : `${Math.round(n / 7)} weeks ago`; };
+const agoTime = t => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 120 ? "1h ago" : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)} days ago`; };
+const clock = hm => { if (!hm) return ""; const [h, m] = hm.split(":").map(Number); return `${h % 12 || 12}:${pad(m)} ${h < 12 ? "AM" : "PM"}`; };
+
+/* Dates typed in words: "today", "tomorrow", "Friday", "next week" (= Monday), "18 Dec", "in 3 days".
+   The phrase nearest the end wins; it's taken out of the action's text. End with a quote mark to keep the text as typed. */
+const WDAY = {sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6};
+const WSHORT = {sun: 0, mon: 1, tue: 2, tues: 2, wed: 3, weds: 3, thu: 4, thur: 4, thurs: 4, fri: 5, sat: 6};
+const MONS = {jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7,
+  sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11};
+const WL_ = Object.keys(WDAY).join("|"), WS_ = Object.keys(WSHORT).join("|"), M_ = Object.keys(MONS).join("|");
+function parseDue(raw) {
+  const text = raw.trim();
+  if (!text || /["”]$/.test(text)) return null;
+  const base = today0(), add = n => { const d = new Date(base); d.setDate(d.getDate() + n); return d; };
+  const upcoming = t => (t - base.getDay() + 7) % 7 || 7;
+  const monthDay = (mi, day) => { let d = new Date(base.getFullYear(), mi, day); if (d.getMonth() !== mi) return null; if (d < base) d = new Date(base.getFullYear() + 1, mi, day); return d; };
+  const PRE = String.raw`(?:(?:by|on|due|before)\s+)?`, END = String.raw`(?![\w'’-]|\.\w)`;
+  const rules = [
+    [new RegExp(String.raw`\b${PRE}(?:today|tonight|eod|(?:the\s+)?end\s+of\s+(?:the\s+)?day)${END}`, "gi"), () => add(0)],
+    [new RegExp(String.raw`\b${PRE}(?:tomorrow|tmrw|tmr)${END}`, "gi"), () => add(1)],
+    [new RegExp(String.raw`\b${PRE}next\s+week${END}`, "gi"), () => add(((8 - base.getDay()) % 7) || 7)],
+    [new RegExp(String.raw`\b${PRE}(?:(?:the\s+)?end\s+of\s+(?:the\s+)?week|this\s+week|eow)${END}`, "gi"), () => add((5 - base.getDay() + 7) % 7)],
+    [new RegExp(String.raw`\b${PRE}next\s+month${END}`, "gi"), () => new Date(base.getFullYear(), base.getMonth() + 1, 1)],
+    [new RegExp(String.raw`\b${PRE}in\s+(\d{1,3})\s+(days?|weeks?)${END}`, "gi"), m => add(+m[1] * (/^w/i.test(m[2]) ? 7 : 1))],
+    [new RegExp(String.raw`\b${PRE}next\s+(${WL_}|${WS_})${END}`, "gi"), m => { const k = m[1].toLowerCase(), n = upcoming(WDAY[k] ?? WSHORT[k]); return add(n <= 6 - base.getDay() ? n + 7 : n); }],
+    [new RegExp(String.raw`\b${PRE}(?:this\s+)?(${WL_})${END}`, "gi"), m => add(upcoming(WDAY[m[1].toLowerCase()]))],
+    [new RegExp(String.raw`\b(?:by|on|due|before|this)\s+(${WS_})\.?${END}`, "gi"), m => add(upcoming(WSHORT[m[1].toLowerCase()]))],
+    [new RegExp(String.raw`\b(${WS_})\.?$`, "gi"), m => add(upcoming(WSHORT[m[1].toLowerCase()]))],
+    [new RegExp(String.raw`\b${PRE}(\d{1,2})(?:st|nd|rd|th)?\s+(${M_})\.?${END}`, "gi"), m => monthDay(MONS[m[2].toLowerCase()], +m[1])],
+    [new RegExp(String.raw`\b${PRE}(${M_})\.?\s+(\d{1,2})(?:st|nd|rd|th)?${END}`, "gi"), m => monthDay(MONS[m[1].toLowerCase()], +m[2])],
+  ];
+  const DANGLING = /\b(for|about|with|to|at|from|until|after|re|regarding|of|the|a|an|this|that|our|my|your|their)$/i;
+  let best = null;
+  for (const [rx, fn] of rules) {
+    for (const m of text.matchAll(rx)) {
+      const end = m.index + m[0].length;
+      if (!/^\s*(by|due|on|before)\s/i.test(m[0]) && DANGLING.test(text.slice(0, m.index).trim())) continue;   // "prep for Wednesday's…", "the Friday update"
+      if (!best || end > best.end || (end === best.end && m[0].length > best.m[0].length)) best = {m, end, fn};
+    }
+  }
+  if (!best) return null;
+  const date = best.fn(best.m);
+  if (!date) return null;
+  let rest = (text.slice(0, best.m.index) + " " + text.slice(best.end)).replace(/\s{2,}/g, " ").replace(/\s+([,.;:!?])/g, "$1").trim().replace(/[,;:]$/, "").trim();
+  if (!rest) return null;
+  return {due: iso(date), phrase: best.m[0].trim(), rest};
+}
+
+/* ---------------- data helpers ---------------- */
+const people = () => (D && D.people) || [];
+const allActions = () => D ? [...D.mine, ...people().flatMap(p => p.actions || []), ...D.unowned, ...D.doneRecent] : [];
+const findAction = key => allActions().find(a => a.key === key);
+const textOf = a => (a.parts || []).map(p => p.t).join("");
+const short = (s, n = 48) => { s = String(s || "").trim(); return s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s; };
+const first = n => String(n || "").split(" ")[0];
+const initials = n => { const p = String(n || "").split(" ").filter(Boolean); return ((p[0] || "?")[0] + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
+const partsHTML = parts => (parts || []).map(p => p.url ? `<a href="${esc(p.url)}" title="Open in Obsidian">${esc(p.t)}</a>` : esc(p.t)).join("");
+const lingering = new Map();   // key -> action ticked a moment ago: stays in its list, struck through, until Undo has had its chance
+const settings = () => (D && D.settings) || {};
+const manageTeam = () => settings().manageTeam ?? ((D && D.team || []).length > 0);
+function sortMine(list) {
+  const ord = new Map(((D && D.order) || []).map((k, i) => [k, i]));
+  return list.map((a, i) => [a, i]).sort((x, y) => (ord.has(x[0].key) ? ord.get(x[0].key) : -1000 + x[1]) - (ord.has(y[0].key) ? ord.get(y[0].key) : -1000 + y[1])).map(x => x[0]);
+}
+function mineList() {
+  const list = [...D.mine];
+  lingering.forEach((a, k) => { if (a.origin === "Mine" && !list.some(x => x.key === k)) list.push(findAction(k) || a); });
+  return sortMine(list);
+}
+
+/* ---------------- talking to the server ---------------- */
+async function write(op, attempt = 0) {
+  const retry = msg => {
+    if (attempt >= 5) throw new Error(msg + " Gave up after several tries.");
+    toast(msg + " Will save in a moment…");
+    return new Promise(res => setTimeout(res, 1000 * 2 ** attempt)).then(() => write(op, attempt + 1));
+  };
+  let r;
+  try { r = await fetch("/api/" + op.type, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(op)}); }
+  catch (e) { return retry("IBM Warble's notes service isn't responding."); }
+  if (r.status === 423) { const h = await r.json().catch(() => ({})); return retry(`Your actions are being updated${h.owner ? ` (${h.owner})` : ""}.`); }
+  if (r.status === 409) { refresh(); throw new Error("That action changed in your notes, so the list has been reloaded. Please try again."); }
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || "Couldn't save to your notes."); }
+  return r.json();
+}
+let toastTimer;
+function toast(msg, btn, fn, err, ms = 5000) {
+  $("#toastTxt").textContent = msg;
+  $("#toastBtn").textContent = btn || ""; $("#toastBtn").hidden = !btn;
+  $("#toastBtn").onclick = () => { $("#toast").classList.remove("show"); fn && fn(); };
+  $("#toast").classList.toggle("err", !!err); $("#toast").classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => $("#toast").classList.remove("show"), ms);
+}
+$("#toast").addEventListener("mouseenter", () => clearTimeout(toastTimer));
+$("#toast").addEventListener("mouseleave", () => { toastTimer = setTimeout(() => $("#toast").classList.remove("show"), 2500); });
+
+async function tick(key, done) {
+  const a = findAction(key); if (!a) return;
+  a.done = done; a.closed = done ? todayISO() : null;
+  if (done) lingering.set(key, {...a}); else lingering.delete(key);
+  render();
+  try {
+    await write({type: "tick", key, done});
+    if (!done) { toast("Back on the list"); return; }
+    toast(`Done · ${short(textOf(a))}`, "Undo", () => tick(key, false), false, 6000);
+    setTimeout(() => { if (lingering.delete(key)) render(); }, 6000);
+  } catch (e) { lingering.delete(key); a.done = !done; render(); toast(e.message, "Retry", () => tick(key, done), true); }
+}
+async function redate(key, due) {
+  const a = findAction(key); if (!a) return; const old = a.due;
+  a.due = due; render();
+  try { await write({type: "redate", key, due}); toast(due ? `Moved to ${rel(due)}` : "Date cleared", "Undo", () => redate(key, old)); }
+  catch (e) { a.due = old; render(); toast(e.message, null, null, true); }
+}
+async function drop(key) {
+  const a = findAction(key); if (!a) return;
+  try { const r = await write({type: "drop", key, dropped: true}); toast(`Dropped · ${short(textOf(a))}`, "Undo", () => write({type: "drop", key: r.key, dropped: false}).catch(e => toast(e.message, null, null, true)), false, 6000); }
+  catch (e) { toast(e.message, null, null, true); }
+}
+async function delegate(key, to) {
+  const a = findAction(key); if (!a) return; const before = a.owner || null;
+  try { const r = await write({type: "delegate", key, to}); toast(to ? `Given to ${first(to)} · ${short(textOf(a), 30)}` : "Back on your list", "Undo", () => write({type: "delegate", key: r.key, to: before}).catch(e => toast(e.message, null, null, true))); }
+  catch (e) { toast(e.message, null, null, true); }
+}
+async function addAction(text, due, owner, quiet) {
+  const rid = Math.random().toString(36).slice(2);
+  const r = await write({type: "add", text, due: due || null, owner: owner || null, rid});
+  if (!quiet) toast(`Added${owner ? ` for ${first(owner)}` : ""}${due ? ` · ${rel(due)}` : ""} · ${short(text, 40)}`);
+  return r;
+}
+async function saveOrder(keys) {
+  D.order = keys; render();
+  try { await write({type: "order", keys}); } catch (e) { toast(e.message, null, null, true); }
+}
+function refresh() { fetch("/snapshot", {cache: "no-store"}).then(r => r.json()).then(d => { applySnapshot(d); render(); }).catch(() => {}); }
+function applySnapshot(next) { D = next; }
+
+/* ---------------- shared pieces ---------------- */
+function dueTag(a) {
+  if (!a.due || a.done) return "";
+  const n = days(a.due);
+  const label = n < 0 ? `Overdue · ${fmt(a.due)}` : rel(a.due);
+  return `<span class="tag${n <= 0 ? " due" : ""}" title="Due ${esc(fmt(a.due))}${a.inferred ? " (date worked out, not stated)" : ""}">${esc(label)}</span>`;
+}
+function row(a, opts = {}) {
+  if (!a) return "";
+  const src = a.source ? `${a.sourceUrl ? `<a href="${esc(a.sourceUrl)}">${esc(a.source)}</a>` : esc(a.source)}` : "";
+  const who = opts.owner && a.owner ? `<b style="font-weight:600">${esc(first(a.owner))}</b>: ` : "";
+  return `<div class="row" data-key="${esc(a.key)}"${opts.drag ? ` draggable="true"` : ""}>${opts.drag ? '<span class="grip" title="Drag to reorder" aria-hidden="true"></span>' : ""}<button class="chk${a.done ? " on" : ""}" data-tick="${esc(a.key)}" aria-label="${a.done ? "Not done" : "Mark done"}"></button><div class="txt ${a.done ? "struck" : ""}">${who}${partsHTML(a.parts)}${src && !opts.nosrc ? `<div class="helper">${src}${a.fromPhone ? " · from your phone" : ""}</div>` : ""}</div>${dueTag(a)}${a.done ? "" : `<button class="more" data-menu="${esc(a.key)}" aria-label="More for this action" aria-haspopup="menu">⋯</button>`}</div>`;
+}
+const rows = (keys, opts) => keys.map(findAction).filter(Boolean).map(a => row(a, opts)).join("");
+const VB = r => r <= 1 ? 1 : r <= 3 ? 2 : r <= 5 ? 3 : 4;
+const vlabel = r => { const b = VB(r); return b === 1 ? "Still learning" : b === 2 ? "Getting there" : "Knows well"; };
+const vbars = v => v ? `<span class="vbars${VB(v.prints) === 1 ? " weak" : ""}" title="Voice: ${vlabel(v.prints)}">${[1, 2, 3, 4].map(i => `<i class="${i <= VB(v.prints) ? "on" : ""}"></i>`).join("")}</span>` : "";
+function voiceFor(name) {
+  const n = String(name).toLowerCase(), vs = S.voices;
+  const exact = vs.find(v => v.name.toLowerCase() === n); if (exact) return exact;
+  const f = first(n), noteFirsts = ((D && D.peopleTab) || []).filter(p => first(p.name).toLowerCase() === f);
+  return noteFirsts.length === 1 ? vs.find(v => v.name.toLowerCase() === f) || null : null;
+}
+const WLRX = /\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\\?\|([^\]]+))?\]\]/g;
+function inline(s, links) {
+  const slots = [];
+  s = String(s ?? "").replace(/\u0000/g, "").replace(WLRX, (m, name, alias) => {
+    const n = name.trim(), u = links && links[n], label = (alias || n).trim();
+    slots.push(u ? `<a href="${esc(u)}" title="Open “${esc(n)}”">${esc(label)}</a>` : esc(label));
+    return `\u0000${slots.length - 1}\u0000`;
+  });
+  return esc(s).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\[([^\]\u0000]+)\]\((https:\/\/[^)\s\u0000]+)\)/g, (m, label, u) => `<a href="${u}">${label}</a>`)
+    .replace(/\u0000(\d+)\u0000/g, (m, i) => slots[+i]);
+}
+function md(text, links) {
+  let out = "", list = null, para = [];
+  const flushP = () => { if (para.length) { out += `<p>${inline(para.join(" "), links)}</p>`; para = []; } };
+  const flushL = () => { if (list) { out += `</${list}>`; list = null; } };
+  for (const raw of String(text ?? "").replace(/\r/g, "").split("\n")) {
+    const l = raw.trimEnd(); let m;
+    if (!l.trim()) { flushP(); flushL(); continue; }
+    if ((m = l.match(/^\s*[-*•]\s+(.*)$/))) { flushP(); if (list !== "ul") { flushL(); out += "<ul>"; list = "ul"; } out += `<li>${inline(m[1], links)}</li>`; continue; }
+    if ((m = l.match(/^\s*\d+[.)]\s+(.*)$/))) { flushP(); if (list !== "ol") { flushL(); out += "<ol>"; list = "ol"; } out += `<li>${inline(m[1], links)}</li>`; continue; }
+    if ((m = l.match(/^#{1,4}\s+(.*)$/))) { flushP(); flushL(); out += `<p><b>${inline(m[1], links)}</b></p>`; continue; }
+    flushL(); para.push(l.replace(/^>\s?/, "").trim());
+  }
+  flushP(); flushL();
+  return out;
+}
+const IC = {
+  search: '<circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5l3.5 3.5"/>',
+};
+const ico = k => `<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[k]}</svg>`;
+const I = () => (D && D.insights) || {topics: [], removed: [], requested: [], urls: {}};
+const RAG = {green: "On track", amber: "Needs attention", red: "At risk", grey: "Not started"};
+const KIND = {program: "Program", launch: "Launch", event: "Event", product: "Product", team: "Team", deliverable: "Deliverable", other: "Program"};
+const stands = t => Array.isArray(t.whereItStands) ? t.whereItStands : String(t.whereItStands || "").split(/(?<=[.!?])\s+/).filter(x => x.trim());
+function statusWord(t) {
+  const ms = t.nextMilestone && t.nextMilestone.date;
+  if (ms) { const n = days(ms); if (n >= 0 && n <= 13) return n === 0 ? "today" : n === 1 ? "tomorrow" : n < 7 ? `in ${n} days` : "next week"; }
+  if (t.requested && !t.rag) return "new";
+  return {red: "at risk", amber: "watch", green: "on track", grey: "not started"}[t.rag] || "";
+}
+
+/* ---------------- pages ---------------- */
+const P = {};
+P.today = () => {
+  const h = new Date().getHours(), call = D.owner && D.owner.call;
+  const top = (D.top3 || []).map(t => ({...t, a: t.key ? findAction(t.key) : null})).filter(t => !(t.a && t.a.done && !lingering.has(t.key)));
+  const mine = mineList();
+  let focus = top[0], focusA = focus && focus.a;
+  if (!focus) { focusA = mine.find(a => !a.done && a.due && days(a.due) <= 0); }
+  const ib = D.inboxFiles || {files: [], count: 0, links: 0};
+  const names = ib.files.slice(0, 2).map(f => f.name);
+  const waiting = ib.count + ib.links;
+  const ibText = waiting ? `${waiting} waiting: ${names.map(esc).join(" and ")}${ib.count > 2 ? ` and ${ib.count - 2} more` : ""}${ib.links ? `${names.length ? ", plus " : ""}${ib.links} link${ib.links === 1 ? "" : "s"}` : ""}. The next update reads ${waiting === 1 ? "it" : "them"}.` : "Nothing waiting.";
+  const ts = I().topics || [];
+  const ms = (D.meetingsTab || []).slice(0, 3);
+  return `
+ <div class="ph"><h2>${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}${call ? `, ${esc(call)}` : ""}</h2><span class="helper">${new Date().toLocaleDateString("en-US", {weekday: "long", day: "numeric", month: "long"})}</span></div>
+ ${D.vault && !D.vault.exists ? `<div class="banner">IBM Warble can't find your notes folder (${esc(D.vault.path)}). Choose it in Settings › Notes &amp; AI.</div>` : ""}
+ ${focus || focusA ? `<div class="card focus"><span class="eyebrow">Focus now</span>
+   <h3 style="font-size:17px">${focus ? partsHTML(focus.parts) : partsHTML(focusA.parts)}</h3>
+   ${focusA ? `<span class="muted">${focusA.source ? `From ${esc(focusA.source)}` : "On your list"}${focusA.due ? ` · ${days(focusA.due) < 0 ? "overdue since " + esc(fmt(focusA.due)) : "due " + esc(rel(focusA.due).toLowerCase())}` : ""}</span>` : ""}
+   ${top.length > 1 ? `<div class="helper">Then: ${top.slice(1, 3).map(t => esc(short(t.parts.map(p => p.t).join(""), 70))).join(" · ")}</div>` : ""}
+   <div class="chips">${focusA ? `<button class="btn" data-tick="${esc(focusA.key)}">${focusA.done ? "Done ✓" : "Mark done"}</button>` : ""}${focusA && focusA.sourceUrl ? `<a class="btn ghost" href="${esc(focusA.sourceUrl)}">Open the meeting note</a>` : ""}</div></div>`
+   : `<div class="card focus"><span class="eyebrow">Focus now</span><h3>Nothing urgent right now.</h3><span class="muted">Pick something from your actions, or add one.</span></div>`}
+ <div class="inbox" id="inboxStrip" title="Drop files and emails here">
+  <span class="ib" aria-hidden="true">⤓</span>
+  <div style="flex:1;min-width:0"><b style="font-weight:600">Inbox</b> <span class="helper">${ibText}</span>
+   <div class="helper">Drag emails and files here or onto the Inbox in your Dock, or paste text and links.</div></div>
+  ${APP ? `<button class="btn ghost small" data-bridge="inboxPaste">Paste</button><button class="btn ghost small" data-bridge="inboxShow">Show in Finder</button>` : ""}</div>
+ <div class="two">
+  <div class="card"><div class="ch"><h3>My actions</h3><span class="helper">${mine.filter(a => !a.done).length} open</span><a data-go="actions" style="margin-left:auto">All actions ›</a></div>
+   ${mine.slice(0, 7).map(a => row(a)).join("") || `<span class="muted">Nothing on your list. Add one on the Actions page.</span>`}</div>
+  <div style="display:grid;gap:12px">
+   <div class="card"><div class="ch"><h3>Your programs</h3><a data-go="insights" style="margin-left:auto">Insights ›</a></div>
+    ${ts.slice(0, 4).map(t => `<div class="row" style="align-items:center"><span class="dot ${esc(t.rag)}"></span><a data-topic-go="${esc(t.id)}" style="flex:1;color:var(--text)">${esc(t.title)}</a><span class="st ${esc(t.rag)}">${esc(statusWord(t))}</span></div>`).join("") || `<span class="muted">${I().running ? "Warble is reading your notes to find your programs…" : "None yet. Warble finds them in your meetings and notes."}</span>`}</div>
+   <div class="card"><div class="ch"><h3>Recent meetings</h3><a data-go="meetings" style="margin-left:auto">All ›</a></div>
+    ${ms.map(m => `<div class="row"><div class="txt"><a data-meet-go="${esc(m.id)}" style="color:var(--text)">${esc(m.title)}</a><div class="helper">${esc(rel(m.date))}${m.time ? " · " + esc(clock(m.time)) : ""}${m.people.length ? ` · ${m.people.length} ${m.people.length === 1 ? "person" : "people"}` : ""}${m.actions.length ? ` · ${m.actions.length} action${m.actions.length === 1 ? "" : "s"}` : ""}</div></div></div>`).join("") || `<span class="muted">No calls yet.</span>`}</div>
+  </div>
+ </div>`;
+};
+
+P.actions = () => {
+  const mineAll = mineList();
+  const m = mineAll.filter(a => S.mf === "All" || (S.mf === "Dated" ? a.due : !a.due));
+  const teamSet = new Set(D.team || []);
+  const team = manageTeam();
+  const ppl = people().filter(p => (p.actions || []).length);
+  const teamP = ppl.filter(p => teamSet.has(p.name)), others = ppl.filter(p => !teamSet.has(p.name));
+  const chipsFor = team ? [...teamP.map(p => p.name), ...(others.length ? ["Others"] : [])] : ppl.map(p => p.name);
+  if (S.who !== "All" && S.who !== "No owner" && !chipsFor.includes(S.who)) S.who = "All";
+  let waiting = [];
+  for (const p of ppl) if (S.who === "All" || S.who === p.name || (S.who === "Others" && !teamSet.has(p.name))) waiting.push(...p.actions);
+  if (S.who === "All" || S.who === "No owner") waiting.push(...D.unowned);
+  if (S.who === "No owner") waiting = [...D.unowned];
+  lingering.forEach((a, k) => { if (a.origin !== "Mine" && !waiting.some(x => x.key === k) && (S.who === "All" || a.owner === S.who)) waiting.push(findAction(k) || a); });
+  const count = n => ppl.find(p => p.name === n)?.actions.length || 0;
+  const done = (D.doneRecent || []).filter(a => !lingering.has(a.key));
+  const sel = S.addSel;
+  return `
+ <div class="ph"><h2>Actions</h2><span class="helper">From your meetings, plus any you add. Ticking one updates Actions.md in your notes.</span></div>
+ <div style="display:grid;gap:6px">
+ <form class="addrow" id="addf" autocomplete="off"><div class="field" style="flex:1"><span style="color:var(--accent);font-size:20px;line-height:1" aria-hidden="true">+</span><input id="addt" placeholder="Add an action, e.g. Send Steve a note about the pilot tomorrow" aria-label="New action" value="${esc(S.addText || "")}"><span id="addp"></span></div>
+  <div class="field" style="width:150px"><select id="addd" aria-label="Due date">${[["", "Due date"], ["none", "No date"], ["today", "Today"], ["tomorrow", "Tomorrow"], ["nextweek", "Next week"], ["pick", "Pick a date…"]].map(([v, t]) => `<option value="${v}"${v === sel ? " selected" : ""}>${t}</option>`).join("")}</select></div>
+  ${sel === "pick" ? `<div class="field" style="width:160px"><input type="date" id="adddate" aria-label="Pick a date" value="${esc(S.addDate)}"></div>` : ""}<button class="btn">Add</button></form>
+ <span class="helper">Type the date in words, like "today", "Friday", "18 Dec" or "next week", and Warble sets it. Start with @Name to give it to someone.</span></div>
+ <div class="two even">
+  <div class="card"><div class="ch"><h3>Mine</h3><span class="helper">${mineAll.filter(a => !a.done).length} open</span><span class="segb" style="margin-left:auto">${["All", "Dated", "No date"].map(f => `<button data-mf="${f}" aria-pressed="${S.mf === f}">${f}</button>`).join("")}</span></div>
+   <span class="helper">Drag <span class="grip inl" aria-hidden="true"></span> to put what matters most at the top. Your order is kept.</span>
+   <div id="minelist">${m.map(a => row(a, {drag: true})).join("") || `<div class="muted" style="padding:8px 0">${S.mf === "All" ? "Nothing on your list." : "None here."}</div>`}</div></div>
+  <div class="card"><div class="ch"><h3>${team ? "My team" : "Waiting on others"}</h3><span class="helper">${waiting.filter(a => !a.done).length} open</span></div>
+   <div class="chips"><button class="chip" data-who="All" aria-pressed="${S.who === "All"}">All</button>${chipsFor.map(n => `<button class="chip" data-who="${esc(n)}" aria-pressed="${S.who === n}">${esc(n === "Others" ? n : first(n))} <span style="opacity:.7">${n === "Others" ? others.reduce((s, p) => s + p.actions.length, 0) : count(n)}</span></button>`).join("")}${D.unowned.length ? `<button class="chip" data-who="No owner" aria-pressed="${S.who === "No owner"}">No owner <span style="opacity:.7">${D.unowned.length}</span></button>` : ""}</div>
+   ${waiting.map(a => row(a, {owner: S.who === "All" || S.who === "Others"})).join("") || `<div class="muted" style="padding:8px 0">${team && !(D.team || []).length ? "Add your team in Settings › General." : "Nobody owes you anything right now."}</div>`}</div>
+ </div>
+ <div class="card" style="padding:8px 16px"><details class="fold" id="donefold"${S.doneOpen ? " open" : ""}><summary>Done recently (${done.length})</summary>${done.map(a => row(a, {owner: true})).join("") || `<div class="helper" style="padding:6px 0">Nothing yet.</div>`}</details></div>`;
+};
+
+function peopleList() {
+  const notes = (D.peopleTab || []).map(p => ({...p, voice: voiceFor(p.name)}));
+  const used = new Set(notes.map(p => p.voice && p.voice.name).filter(Boolean));
+  const voiceOnly = S.voices.filter(v => !used.has(v.name)).map(v => ({name: v.name, first: first(v.name), role: "", voiceOnly: true, voice: v, forMe: [], theyOwe: [], log: [], meetings: [], toRaise: [], tension: [], relationship: [], last: v.lastHeard || null}));
+  return [...notes, ...voiceOnly];
+}
+const callsWith = n => (D.meetingsTab || []).filter(m => m.people.some(p => p === n || (!n.includes(" ") && first(p) === n)));
+P.people = () => {
+  const q = S.ppQ.toLowerCase();
+  if (S.ppMode === "groups") return peopleGroups();
+  const all = peopleList(), list = all.filter(p => !q || p.name.toLowerCase().includes(q) || (p.role || "").toLowerCase().includes(q));
+  const x = all.find(p => p.name === S.person) || list[0];
+  if (x) S.person = x.name;
+  const open = p => (p.forMe || []).filter(k => { const a = findAction(k); return a && !a.done; }).length;
+  return `
+ <div class="ph"><h2>People</h2>${(D.groupsTab || []).length ? `<span class="segb"><button data-ppmode="people" aria-pressed="true">People</button><button data-ppmode="groups" aria-pressed="false">Groups</button></span>` : ""}
+  <div class="field" style="margin-left:auto;width:230px;height:34px">${ico("search")}<input id="ppq" placeholder="Find a person…" aria-label="Find a person" value="${esc(S.ppQ)}"></div></div>
+ ${all.length ? `<div class="two" style="grid-template-columns:250px 1fr">
+  <div class="card plist">${list.map(p => `<button class="prow${x && p.name === x.name ? " sel" : ""}" data-person="${esc(p.name)}"><span class="av">${esc(initials(p.name))}</span><span style="flex:1;min-width:0"><span class="nm" style="${x && p.name === x.name ? "font-weight:600" : ""}">${esc(p.name)}</span><span class="helper nm">${esc(p.voiceOnly ? "Known by voice" : p.role || "")}</span></span>${vbars(p.voice)}${open(p) ? `<span class="badge" title="Open actions for you">${open(p)}</span>` : ""}</button>`).join("") || `<div class="empty">Nobody matches.</div>`}</div>
+  ${x ? personPanel(x) : ""}</div>` : `<div class="card"><span class="muted">Nobody yet. People appear here from your meetings and once Warble knows their voice.</span></div>`}`;
+};
+function personPanel(x) {
+  const f = first(x.name), v = x.voice, calls = callsWith(x.name);
+  const sum = (D.personSummaries || {})[x.name], busy = (D.summarizing || []).includes(x.name);
+  if (!x.voiceOnly && !busy && !S.asked.has(x.name) && (!sum || sum.stale !== false)) {
+    S.asked.add(x.name);
+    write({type: "person_summary", name: x.name}).catch(() => {});
+  }
+  const menu = v ? `<span style="position:relative"><button class="btn ghost small" data-vmenu="${esc(v.name)}" aria-haspopup="menu">Voice ▾</button></span>` : "";
+  return `<div class="fpanel">
+   <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><span class="av" style="width:46px;height:46px;font-size:15px">${esc(initials(x.name))}</span>
+    <div style="flex:1;min-width:200px"><h3 style="font-size:20px;font-weight:400">${x.url ? `<a href="${esc(x.url)}" style="color:var(--text)" title="Open their note">${esc(x.name)}</a>` : esc(x.name)}</h3><span class="helper">${[x.role, x.org].filter(Boolean).map(esc).join(" · ")}${x.last ? `${x.role ? " · " : ""}last contact ${esc(ago(x.last))}` : ""}${calls.length ? ` · ${calls.length} call${calls.length === 1 ? "" : "s"}` : ""}</span>
+    ${v ? `<span class="helper" style="display:flex;gap:6px;align-items:center;margin-top:3px">Voice ${vbars(v)} <span style="color:var(--text2)">${vlabel(v.prints)}</span> · from ${v.prints} recording${v.prints === 1 ? "" : "s"}</span>` : ""}</div>
+    <button class="btn ghost small" data-showcalls="${esc(x.name)}">Show all calls</button>${menu}</div>
+   ${x.voiceOnly ? `<div class="muted">Warble knows ${esc(f)} by voice. A page with their actions and a summary appears once a meeting with them is written up.</div>` :
+   `<div class="aisum"><span class="eyebrow">✦ AI summary${sum && sum.after ? ` · updated after ${esc(sum.after)}` : ""}</span>
+    ${sum && sum.bullets ? `<ul>${sum.bullets.map(b => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}
+    ${busy ? `<span class="helper"><span class="spin"></span> ${sum && sum.bullets ? "Updating" : "Writing a short summary"} from ${esc(f)}'s note and recent meetings…</span>` : sum && sum.error && !sum.bullets ? `<span class="helper">${esc(sum.error)} <a data-resum="${esc(x.name)}">Try again</a></span>` : !sum ? `<span class="helper">A short summary appears here in a moment.</span>` : ""}</div>`}
+   ${(x.forMe || []).length ? `<div><span class="lbl">Your actions with ${esc(f)}</span>${rows(x.forMe)}</div>` : ""}
+   ${(x.theyOwe || []).length ? `<div><span class="lbl">${esc(f)} said they'd do</span>${rows(x.theyOwe, {nosrc: false})}</div>` : ""}
+   ${(x.toRaise || []).length ? `<div><span class="lbl">Raise next time</span><ul style="padding-left:18px;margin-top:6px;display:grid;gap:4px">${x.toRaise.map(b => `<li>${partsHTML(b)}</li>`).join("")}</ul></div>` : ""}
+   ${(x.log || []).length ? `<div><span class="lbl">Recent conversations</span><div class="tl" style="margin-top:8px">${x.log.slice(0, 6).map(l => `<span class="d">${esc(fmt(l.date))}</span><span>${partsHTML(l.parts)}</span>`).join("")}</div></div>` : ""}
+   ${(x.relationship || []).length || (x.tension || []).length ? `<details class="fold"><summary>Working relationship and watch-outs</summary><ul style="padding-left:18px;margin-top:6px" class="muted">${[...(x.relationship || []), ...(x.tension || [])].map(r => `<li>${partsHTML(r)}</li>`).join("")}</ul></details>` : ""}
+  </div>`;
+}
+function peopleGroups() {
+  const gs = D.groupsTab || [], g = gs.find(x => x.name === S.group) || gs[0];
+  if (g) S.group = g.name;
+  return `<div class="ph"><h2>People</h2><span class="segb"><button data-ppmode="people" aria-pressed="false">People</button><button data-ppmode="groups" aria-pressed="true">Groups</button></span></div>
+  <div class="two" style="grid-template-columns:250px 1fr"><div class="card plist">${gs.map(x => `<button class="prow${g && x.name === g.name ? " sel" : ""}" data-group="${esc(x.name)}"><span style="flex:1;min-width:0"><span class="nm">${esc(x.name)}</span><span class="helper nm">${x.count} meeting${x.count === 1 ? "" : "s"}${x.last ? " · " + esc(ago(x.last)) : ""}</span></span></button>`).join("")}</div>
+  ${g ? `<div class="fpanel"><h3 style="font-size:20px;font-weight:400">${esc(g.name)}</h3>${g.about ? `<span class="muted">${esc(g.about)}</span>` : ""}
+   ${g.regulars.length ? `<div class="chips"><span class="lbl">Regulars</span>${g.regulars.map(n => `<button class="chip" data-person-go="${esc(n)}">${esc(n)}</button>`).join("")}</div>` : ""}
+   ${g.forMe.length ? `<div><span class="lbl">Your actions</span>${rows(g.forMe)}</div>` : ""}
+   ${g.theyOwe.length ? `<div><span class="lbl">Others said they'd do</span>${rows(g.theyOwe, {owner: true})}</div>` : ""}
+   <div><span class="lbl">Recent meetings</span><div class="tl" style="margin-top:8px">${g.meetings.map(m => `<span class="d">${esc(fmt(m.date))}</span><span>${m.url ? `<a href="${esc(m.url)}">${esc(m.title)}</a>` : esc(m.title)}</span>`).join("")}</div></div></div>` : ""}</div>`;
+}
+
+P.meetings = () => {
+  const q = S.meetQ.toLowerCase();
+  const all = D.meetingsTab || [];
+  const list = all.filter(m => !q || [m.title, m.folder, ...m.people].join(" ").toLowerCase().includes(q));
+  const x = list.find(m => m.id === S.meet) || list[0];
+  if (x) S.meet = x.id;
+  const meta = m => `${esc(rel(m.date))}${m.time ? " · " + esc(clock(m.time)) : ""}${m.minutes ? ` · ${m.minutes} min` : ""}`;
+  return `
+ <div class="ph"><h2>Meetings</h2><span class="helper">Every call, with the summary first and the transcript underneath</span>
+  <div class="field" style="margin-left:auto;width:230px;height:34px">${ico("search")}<input id="meetq" placeholder="Search meetings…" aria-label="Search meetings" value="${esc(S.meetQ)}"></div>${APP ? `<button class="btn ghost small" data-bridge="transcripts" title="Every transcript, with fixing speakers and moving calls between folders">All transcripts</button>` : ""}</div>
+ ${all.length ? `<div class="two" style="grid-template-columns:270px 1fr">
+  <div class="card plist">${list.map(m => `<button class="prow${x && m.id === x.id ? " sel" : ""}" data-meet="${esc(m.id)}"><span style="flex:1;min-width:0"><span class="nm" style="${x && m.id === x.id ? "font-weight:600" : ""}">${esc(m.title)}</span><span class="helper nm">${meta(m)}</span></span></button>`).join("") || `<div class="empty">No meetings match.</div>`}</div>
+  ${x ? `<div class="fpanel"><div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap"><div style="flex:1;display:grid;gap:2px;min-width:220px"><h3 style="font-size:20px;font-weight:400">${esc(x.title)}</h3><span class="helper">${esc(fmt(x.date))}${x.time ? " · " + esc(clock(x.time)) : ""}${x.minutes ? ` · ${x.minutes} min` : ""}${x.people.length ? " · " + esc(x.people.slice(0, 3).join(", ")) + (x.people.length > 3 ? ` +${x.people.length - 3}` : "") : ""}</span></div>
+    ${x.transcript && APP ? `<button class="btn small" data-share="${esc(x.transcript)}" title="Make a tidy PDF of this call to send to people">Share</button>` : ""}${x.url ? `<a class="btn ghost small" href="${esc(x.url)}">Open note</a>` : ""}</div>
+   ${x.kind === "call" ? `<div class="helper">Not written up yet. The next update turns this call into a meeting note with actions.</div>` : ""}
+   ${x.summary.length ? `<div><span class="lbl">Summary</span><ul style="margin-top:6px;padding-left:18px;display:grid;gap:4px" class="muted">${x.summary.map(b => `<li>${partsHTML(b)}</li>`).join("")}</ul></div>` : ""}
+   ${x.points.length ? `<div><span class="lbl">Key points</span><ul style="margin-top:6px;padding-left:18px;display:grid;gap:4px" class="muted">${x.points.map(b => `<li>${partsHTML(b)}</li>`).join("")}</ul></div>` : ""}
+   ${x.decisions.length ? `<div><span class="lbl">Decisions</span><ul style="margin-top:6px;padding-left:18px;display:grid;gap:4px" class="muted">${x.decisions.map(b => `<li>${partsHTML(b)}</li>`).join("")}</ul></div>` : ""}
+   ${x.actions.length ? `<div><span class="lbl">Actions</span>${rows(x.actions, {owner: true, nosrc: true})}</div>` : ""}
+   <div class="chips">${x.transcript ? (APP ? `<a data-transcript="${esc(x.transcript)}">Show transcript${x.minutes ? ` (${x.minutes} min)` : ""} ›</a>` : x.transcriptUrl ? `<a href="${esc(x.transcriptUrl)}">Show transcript ›</a>` : "") : ""}${x.folder ? `<span class="helper" style="margin-left:auto">Filed in ${esc(x.folder)}</span>` : ""}</div></div>` : ""}
+ </div>` : `<div class="card"><span class="muted">No calls yet. Warble starts recording when a call starts in one of your watched apps.</span></div>`}`;
+};
+
+P.insights = () => {
+  const ins = I(), ts = ins.topics || [], t = ts.find(x => x.id === S.topic) || ts[0];
+  if (t) S.topic = t.id;
+  const urls = ins.urls || {};
+  const reqs = (ins.requested || []).filter(r => r.status === "building" || r.status === "failed");
+  const running = ins.running ? `<span class="helper"><span class="spin"></span> ${ins.running === "topic" ? `Looking into ${esc(ins.runningTitle || "a program")}…` : "Rereading your notes…"}</span>` : "";
+  const worry = t ? (t.insights || []).filter(i => ["risk", "conflict", "gap"].includes(i.type)) : [];
+  const good = t ? (t.insights || []).filter(i => !["risk", "conflict", "gap"].includes(i.type)) : [];
+  const ms = t && t.nextMilestone;
+  return `
+ <div class="ins-h"><div style="display:grid;gap:6px"><h2 style="font-size:24px;font-weight:300">Insights</h2>
+  <p class="overview">${ins.overview ? inline(ins.overview, urls) : "Your work, split into programs. Warble finds them in your meetings and notes."}</p></div>
+  <div class="chips">${running || (ins.builtAt ? `<span class="helper">Updated ${esc(agoTime(ins.builtAt))}</span>` : "")}<button class="btn ghost small" data-refresh="1"${ins.running ? " disabled" : ""}>↻ Refresh</button></div></div>
+ ${ins.error ? `<div class="banner">${esc(ins.error)}</div>` : ""}
+ <div class="ins">
+  <div class="card" style="padding:12px 8px;gap:4px"><div class="ch" style="padding:0 8px"><h3>Your programs</h3><span class="helper">${ts.length}</span></div>
+   <span class="helper" style="padding:0 8px 6px">Warble finds these in your meetings and notes. Tick one when it's finished, or add your own.</span>
+   ${ts.map(x => `<div class="prio${t && x.id === t.id ? " sel" : ""}" data-topic="${esc(x.id)}"><button class="chk" data-untopic="${esc(x.id)}" aria-label="Take ${esc(x.title)} off the list"></button><div style="flex:1;display:grid;gap:2px;min-width:0"><div class="t"><b style="font-weight:600"><span class="dot ${esc(x.rag)}" style="margin-right:6px"></span>${esc(x.title)}</b><span class="st ${esc(x.rag)}">${esc(statusWord(x))}</span></div><span class="snip">${inline(x.headline, urls)}</span></div></div>`).join("")}
+   ${reqs.map(r => `<div class="prio"><span class="spin" style="margin-top:2px"${r.status === "failed" ? " hidden" : ""}></span><div style="flex:1;display:grid;gap:2px"><b style="font-weight:600">${esc(r.title)}</b><span class="snip">${r.status === "failed" ? "Couldn't look into this one." : "Looking into it… a minute or two."}</span></div><button class="more" style="opacity:1" data-unreq="${esc(r.title)}" aria-label="Remove">×</button></div>`).join("")}
+   ${!ts.length && !reqs.length ? `<div class="empty">${ins.running ? "Reading your notes…" : "No programs yet. Click Refresh, or add one below."}</div>` : ""}
+   <form class="addrow" id="reqf" style="padding:8px 8px 0"><div class="field" style="flex:1;height:34px"><input id="reqt" placeholder="Add a program…" aria-label="Add a program"></div><button class="btn small">Add</button></form>
+   ${(ins.removed || []).length ? `<details class="fold" style="padding:6px 8px 0"><summary>Ticked off (${ins.removed.length})</summary>${ins.removed.slice(-8).reverse().map(r => `<div class="row" style="align-items:center"><span class="txt helper">${esc(r.title)}</span><button class="btn ghost small" data-restore="${esc(r.id)}" data-title="${esc(r.title)}">Put back</button></div>`).join("")}</details>` : ""}
+  </div>
+  ${t ? `<div class="fpanel">
+   <div class="kick"><span class="rag ${esc(t.rag)}">${esc(RAG[t.rag] || "")}</span><span>${esc(KIND[t.kind] || "Program")}${t.lastActivity ? ` · latest ${esc(ago(t.lastActivity))}` : ""}</span><a data-ask-topic="${esc(t.title)}" style="margin-left:auto">Ask a question ›</a></div>
+   <div class="ftitle">${esc(t.title)}</div>
+   <div class="fhead">${inline(t.headline, urls)}</div>
+   <div class="aisum"><span class="eyebrow">✦ Summary${ins.builtAt ? ` · updated ${esc(agoTime(ins.builtAt))}` : ""}</span>
+    <div class="sumgrid">
+     <div><span class="lbl">Where it stands</span><ul>${stands(t).map(s => `<li>${inline(s, urls)}</li>`).join("")}</ul></div>
+     ${(t.changes || []).length ? `<div><span class="lbl">Latest</span><ul>${t.changes.map(c => `<li><span class="when">${esc(rel(c.date))}</span>${inline(c.text, urls)}${c.source && urls[c.source] ? ` <a href="${esc(urls[c.source])}" style="font-size:12px;white-space:nowrap">${esc(short(c.source.replace(/^\d{4}-\d{2}-\d{2} /, ""), 34))}</a>` : ""}</li>`).join("")}</ul></div>` : ""}
+     <div><span class="lbl"${worry.length ? ' style="color:var(--danger)"' : ""}>Watch out for</span>${worry.length ? `<ul class="worry">${worry.map(i => `<li>${i.type === "conflict" ? "<b>Sources disagree:</b> " : i.type === "gap" ? "<b>Open question:</b> " : ""}${inline(i.text, urls)}</li>`).join("")}</ul>` : '<span class="muted">Nothing right now.</span>'}</div>
+     ${good.length ? `<div><span class="lbl">Worth knowing</span><ul>${good.map(i => `<li>${inline(i.text, urls)}</li>`).join("")}</ul></div>` : ""}
+    </div></div>
+   <div class="next"><div class="top"><div><span class="lbl" style="color:var(--ok)">Do next</span><div style="margin-top:4px">${inline(t.nextStep, urls)}</div></div>${/^nothing/i.test(t.nextStep || "") ? "" : `<button class="btn ghost small" data-addnext="${esc(t.id)}"${S.added.has("n:" + t.id) ? " disabled" : ""}>${S.added.has("n:" + t.id) ? "Added ✓" : "+ Add to my actions"}</button>`}</div>
+    ${ms && ms.date ? `<div class="ms"><span class="lbl">Next milestone</span><b>${esc(fmt(ms.date))}</b><span>${esc(ms.label)}</span><span class="st ${esc(t.rag)}">${days(ms.date) < 0 ? "passed" : days(ms.date) === 0 ? "today" : `in ${days(ms.date)} day${days(ms.date) === 1 ? "" : "s"}`}</span></div>` : ""}</div>
+   ${(t.actionKeys || []).some(findAction) ? `<div><span class="lbl">Actions</span>${rows(t.actionKeys, {owner: true})}</div>` : ""}
+   ${(t.suggestedActions || []).length ? `<div><span class="lbl">Suggested</span>${t.suggestedActions.map((a, i) => `<div class="row" style="align-items:center"><span class="txt">${esc(a.text)}</span>${a.due ? `<span class="tag">${esc(rel(a.due))}</span>` : ""}<button class="btn ghost small" data-addsug="${esc(t.id)}:${i}"${S.added.has(`s:${t.id}:${i}`) ? " disabled" : ""}>${S.added.has(`s:${t.id}:${i}`) ? "Added ✓" : "+ Add"}</button></div>`).join("")}</div>` : ""}
+   <div class="chips">${(t.people || []).length ? `<span class="lbl" style="margin-right:4px">People</span>${t.people.map(p => `<button class="chip" data-person-go="${esc(p)}">${esc(p)}</button>`).join("")}` : ""}</div>
+   ${(t.sources || []).length ? `<div class="chips"><span class="lbl" style="margin-right:4px">Sources</span>${t.sources.map(s => urls[s] ? `<a class="chip" href="${esc(urls[s])}">${esc(short(s, 40))}</a>` : `<span class="chip">${esc(short(s, 40))}</span>`).join("")}</div>` : ""}
+   ${(t.questions || []).length ? `<div class="chips"><span class="lbl" style="margin-right:4px">Ask</span>${t.questions.map(q => `<button class="chip" data-askq="${esc(q)}" data-topic-title="${esc(t.title)}">${esc(q)}</button>`).join("")}</div>` : ""}
+  </div>` : `<div class="fpanel"><span class="muted">Pick a program on the left.</span></div>`}
+ </div>`;
+};
+
+P.market = () => `
+ <div class="ph"><h2>Market</h2><span class="tag blue">Coming in a later build</span></div>
+ <div class="card"><h3>A daily briefing on your market</h3><span class="muted">Each morning Warble will search the web for news about the companies and topics you follow, and put a short briefing here: competitor moves, market shifts and IBM news, each with its sources. You'll choose what to follow, and when the sweep runs, in Settings › Market watch.</span></div>`;
+
+let chat = [], chatCtrl = null, chatTimer = null;
+try { chat = JSON.parse(localStorage.getItem("warble-chat2") || "[]").filter(m => !m.pending).slice(-40); } catch (e) { chat = []; }
+const saveChat = () => { try { localStorage.setItem("warble-chat2", JSON.stringify(chat.filter(m => !m.pending).slice(-40))); } catch (e) {} };
+function chatHTML() {
+  if (!chat.length) {
+    const qs = ["What's overdue that I've forgotten about?", "What did I promise people this week?", "What changed this week that I should know about?", "What's coming up in the next two weeks?"];
+    return `<div class="muted">Ask anything about your work. Answers come only from your notes, with links.</div><div class="chips">${qs.map(q => `<button class="chip" data-askq="${esc(q)}">${esc(q)}</button>`).join("")}</div>`;
+  }
+  return chat.map((m, i) => m.role === "user"
+    ? `<div class="msg me"><div class="bubble">${m.topic ? `<div class="helper">About ${esc(m.topic)}</div>` : ""}${esc(m.text)}</div></div>`
+    : `<div class="msg"><div class="bubble">${m.pending && !m.text ? `<span class="helper"><span class="spin"></span> ${esc(m.status || "Looking through your notes")}… <span id="chatsecs">${m.started ? Math.round((Date.now() - m.started) / 1000) + "s" : ""}</span></span>` : ""}${m.text ? md(m.text, m.links || {}) : ""}${m.error ? `<div class="err">${esc(m.error)} <a data-retry="${i}">Try again</a></div>` : ""}${!m.pending && !m.error && m.secs != null ? `<div class="helper" style="margin-top:6px">Answered in ${m.secs}s</div>` : ""}</div></div>`).join("");
+}
+P.ask = () => `
+ <div class="ph"><h2>Ask your second brain</h2><span class="helper">Answers come from your notes, with links</span><button class="btn ghost small" style="margin-left:auto" data-newchat="1">New chat</button></div>
+ <div class="chat"><div id="chatlog" style="display:grid;gap:12px">${chatHTML()}</div>
+ ${S.askTopic ? `<div class="chips"><span class="chip" aria-pressed="true">About ${esc(S.askTopic)} <button class="more" style="opacity:1;color:inherit" data-cleartopic="1" aria-label="Ask about everything">×</button></span></div>` : ""}
+ <form class="chatform" id="chatf"><div class="field"><textarea id="chatt" rows="1" placeholder="Ask about your meetings, people or actions…" aria-label="Ask"></textarea></div><button class="btn" id="chatsend">${chatCtrl ? "Stop" : "Ask"}</button></form>
+ <span class="helper">Reads your notes only · answers take 10 to 30 seconds</span></div>`;
+function paintChat() { const el = $("#chatlog"); if (el) { el.innerHTML = chatHTML(); const pg = $("#page"); pg && window.scrollTo(0, document.body.scrollHeight); } const b = $("#chatsend"); if (b) b.textContent = chatCtrl ? "Stop" : "Ask"; }
+async function ask(q, topic) {
+  q = (q || "").trim(); if (!q || chatCtrl) return;
+  if (S.page !== "ask") go("ask");
+  const history = chat.filter(m => !m.pending && !m.error && m.text).slice(-6).map(m => ({role: m.role === "user" ? "user" : "assistant", text: m.text}));
+  chat.push({role: "user", text: q, topic: topic || null});
+  const m = {role: "ai", text: "", pending: true, status: "Looking through your notes", started: Date.now()};
+  chat.push(m); paintChat();
+  chatCtrl = new AbortController(); paintChat();
+  chatTimer = setInterval(() => { const s = $("#chatsecs"); if (s && m.pending) s.textContent = Math.round((Date.now() - m.started) / 1000) + "s"; }, 1000);
+  try {
+    const r = await fetch("/api/chat", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({question: q, history, topic: topic || null}), signal: chatCtrl.signal});
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || "Couldn't answer just now."); }
+    const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "";
+    for (;;) {
+      const {value, done} = await reader.read(); if (done) break;
+      buf += dec.decode(value, {stream: true});
+      let k;
+      while ((k = buf.indexOf("\n\n")) >= 0) {
+        const frame = buf.slice(0, k); buf = buf.slice(k + 2);
+        const ev = (frame.match(/^event: (.*)$/m) || [])[1]; let data = {};
+        try { data = JSON.parse((frame.match(/^data: (.*)$/m) || [])[1] || "{}"); } catch (e) {}
+        if (ev === "status") m.status = data.text;
+        else if (ev === "delta") m.text += data.text;
+        else if (ev === "reset") m.text = "";
+        else if (ev === "done") { m.text = data.text; m.links = data.links || {}; m.secs = data.seconds; m.pending = false; }
+        else if (ev === "error") { m.error = data.text; m.pending = false; }
+        paintChat();
+      }
+    }
+    if (m.pending) { m.pending = false; if (!m.text) m.error = "The answer stopped early."; }
+  } catch (e) {
+    m.pending = false;
+    m.error = e.name === "AbortError" ? (m.text ? null : "Stopped.") : e.message === "Failed to fetch" || e.message === "Load failed" ? "IBM Warble's notes service isn't responding." : e.message;
+  } finally { clearInterval(chatTimer); chatCtrl = null; saveChat(); paintChat(); }
+}
+
+P.housekeeping = () => {
+  const qs = D.decisions || [], notes = D.runNotes || [];
+  return `
+ <p class="muted">Questions about the system itself, not your work: who's who in transcripts, duplicates, old notes. They come from the update after each call and the weekly tidy-up.</p>
+ <div class="card"><div class="ch"><h3>Needs your answer</h3><span class="helper">${qs.length}</span></div>
+  ${qs.map(q => { const a = S.decAns[q.id]; return `<div class="row" style="display:grid;gap:6px"><b style="font-weight:600">${esc(q.q)}</b>${q.why ? `<span class="muted" style="font-size:13px">${esc(q.why)}</span>` : ""}
+   ${a ? `<span class="helper">You said: <b>${esc(a)}</b>. The next update applies it.</span>` : `<div class="chips">${q.text ? "" : `<button class="btn small${q.suggest === "no" ? " ghost" : ""}" data-dq="${esc(q.id)}" data-a="Yes">Yes</button><button class="btn small${q.suggest === "no" ? "" : " ghost"}" data-dq="${esc(q.id)}" data-a="No">No</button>`}<button class="btn ghost small" data-dq="${esc(q.id)}" data-a="Ignore">Ignore</button>
+    <form class="addrow" data-dqform="${esc(q.id)}" style="flex:1;min-width:220px"><div class="field" style="flex:1;height:30px"><input placeholder="Or answer in your own words" aria-label="Your answer"></div><button class="btn ghost small">Send</button></form></div>`}
+   ${q.sourceUrl ? `<a href="${esc(q.sourceUrl)}" class="helper">From ${esc(q.source)}</a>` : ""}</div>`; }).join("") || `<div class="muted" style="padding:8px 0">Nothing to answer. Nice.</div>`}</div>
+ <div class="card"><h3>Tell the next update</h3><span class="helper">e.g. "The launch tracker v2 is in the Inbox. It replaces v1."</span>
+  <form class="addrow" id="rnf"><div class="field" style="flex:1"><input id="rnt" placeholder="What should the next update know or do?" aria-label="Note for the next update"></div><button class="btn">Send</button></form>
+  ${notes.map(n => `<div class="row"><div class="txt${n.done ? " muted" : ""}">${esc(n.text)}<div class="helper">${esc(n.at)}${n.done ? ` · done${n.result ? ": " + esc(n.result) : ""}` : " · waiting for the next update"}</div></div>${n.done ? "" : `<button class="btn ghost small" data-rnrm="${esc(n.id)}">Remove</button>`}</div>`).join("")}</div>`;
+};
+
+/* ---------------- render ---------------- */
+function go(page) {
+  if (!P[page]) page = "today";
+  const moved = S.page !== page;
+  S.page = page; closeMenu();
+  if (!APP) history.replaceState(null, "", "#" + page);
+  else if (moved) bridge("page", {page});
+  render(); window.scrollTo(0, 0);
+}
+let lastCounts = "";
+function render() {
+  $("#webnav").innerHTML = `<b>IBM <span>Warble</span></b>` + PAGES.map(([k, n]) => `<button data-go="${k}" aria-current="${S.page === k}">${n}</button>`).join("");
+  if (!D) return;
+  const active = document.activeElement, id = active && active.id, selStart = active && active.selectionStart, selEnd = active && active.selectionEnd;
+  const val = id && active.value;
+  const y = window.scrollY;
+  const lists = [...document.querySelectorAll(".plist")].map(el => el.scrollTop);
+  try { $("#page").innerHTML = P[S.page](); }
+  catch (e) { $("#page").innerHTML = `<div class="banner">Something went wrong showing this page: ${esc(e.message)}</div>`; console.error(e); }
+  document.querySelectorAll(".plist").forEach((el, i) => { if (lists[i] != null) el.scrollTop = lists[i]; });
+  window.scrollTo(0, y);
+  if (id) { const el = document.getElementById(id); if (el) { if (val != null && el.value !== val && el.tagName !== "SELECT") el.value = val; el.focus(); try { if (selStart != null) el.setSelectionRange(selStart, selEnd); } catch (e) {} } }
+  wire();
+  const counts = JSON.stringify({housekeeping: (D.decisions || []).length});
+  if (counts !== lastCounts) { lastCounts = counts; bridge("counts", JSON.parse(counts)); }
+}
+function addParse() {
+  const t = $("#addt"), p = $("#addp"); if (!t || !p) return null;
+  const r = S.addSel === "" && !S.noParse ? parseDue(t.value) : null;
+  p.innerHTML = r ? `<span class="parse" title="Warble read this date from what you typed">📅 ${esc(rel(r.due))} <span style="opacity:.75">· “${esc(r.phrase)}”</span><button type="button" data-noparse="1" aria-label="Don't use this date">×</button></span>` : "";
+  return r;
+}
+function wire() {
+  const f = $("#addf");
+  if (f) {
+    addParse();
+    $("#addt").oninput = e => { S.addText = e.target.value; if (!e.target.value.trim()) S.noParse = false; addParse(); };
+    $("#addd").onchange = e => { S.addSel = e.target.value; render(); if (S.addSel === "pick") $("#adddate")?.focus(); };
+    if ($("#adddate")) $("#adddate").onchange = e => { S.addDate = e.target.value; };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      let text = $("#addt").value.trim(); if (!text) return;
+      let due = null, owner = null;
+      const parsed = addParse();
+      if (S.addSel === "") { if (parsed) { due = parsed.due; text = parsed.rest; } }
+      else if (S.addSel === "today") due = todayISO();
+      else if (S.addSel === "tomorrow") { const d = today0(); d.setDate(d.getDate() + 1); due = iso(d); }
+      else if (S.addSel === "nextweek") { const d = today0(); d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7)); due = iso(d); }
+      else if (S.addSel === "pick") due = S.addDate || null;
+      text = text.replace(/["”]$/, "").replace(/^["“]/, "").trim();
+      const at = text.match(/(^|\s)@([A-Za-z][\w-]*)(?=\s|$)/);
+      if (at) {
+        const name = at[2].toLowerCase();
+        const o = [...people().map(p => p.name), ...(D.peopleTab || []).map(p => p.name)].find(n => first(n).toLowerCase() === name || n.toLowerCase() === name);
+        const atStart = at.index === 0, atEnd = at.index + at[0].length >= text.length;
+        if (o && (atStart || atEnd)) { owner = o; text = (text.slice(0, at.index) + text.slice(at.index + at[0].length)).replace(/\s{2,}/g, " ").trim(); }
+        else text = text.replace(/(^|\s)@([A-Za-z][\w-]*)/g, "$1$2");
+      }
+      text = text.replace(/^[a-z]/, c => c.toUpperCase());
+      try {
+        const keep = mineList().map(a => a.key);
+        const r = await addAction(text, due, owner);
+        if (r && r.key && !owner) saveOrder([r.key, ...keep.filter(k => k !== r.key)]);
+        S.addText = ""; S.addSel = ""; S.addDate = ""; S.noParse = false; $("#addt").value = ""; render(); $("#addt")?.focus(); }
+      catch (err) { toast(err.message, null, null, true); }
+    };
+  }
+  const df = $("#donefold"); if (df) df.ontoggle = () => { S.doneOpen = df.open; };
+  const pq = $("#ppq"); if (pq) pq.oninput = e => { S.ppQ = e.target.value; render(); };
+  const mq = $("#meetq"); if (mq) mq.oninput = e => { S.meetQ = e.target.value; render(); };
+  const rf = $("#reqf"); if (rf) rf.onsubmit = async e => {
+    e.preventDefault(); const v = $("#reqt").value.trim(); if (!v) return;
+    try { await write({type: "insights_request", title: v}); $("#reqt").value = ""; toast(`Looking into ${short(v, 40)}… it appears in a minute or two`); }
+    catch (err) { toast(err.message, null, null, true); }
+  };
+  const cf = $("#chatf"); if (cf) {
+    const ta = $("#chatt");
+    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; };
+    ta.oninput = grow;
+    ta.onkeydown = e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); cf.requestSubmit(); } };
+    cf.onsubmit = e => { e.preventDefault(); if (chatCtrl) { chatCtrl.abort(); return; } const v = ta.value; if (!v.trim()) return; ta.value = ""; grow(); ask(v, S.askTopic || null); };
+  }
+  const rn = $("#rnf"); if (rn) rn.onsubmit = async e => {
+    e.preventDefault(); const v = $("#rnt").value.trim(); if (!v) return;
+    try { await write({type: "run_note", text: v}); $("#rnt").value = ""; toast("Sent. The next update will pick it up."); }
+    catch (err) { toast(err.message, null, null, true); }
+  };
+  document.querySelectorAll("form[data-dqform]").forEach(form => form.onsubmit = e => { e.preventDefault(); const v = form.querySelector("input").value.trim(); if (v) answer(form.dataset.dqform, v); });
+  wireDrag();
+}
+async function answer(id, a) {
+  const q = (D.decisions || []).find(x => x.id === id); if (!q) return;
+  try { await write({type: "answer", id, q: q.q, a}); S.decAns[id] = a; render(); toast("Saved. The next update applies it."); }
+  catch (e) { toast(e.message, null, null, true); }
+}
+
+/* ---------------- drag to reorder (Mine) ---------------- */
+let dragKey = null;
+function wireDrag() {
+  const box = $("#minelist"); if (!box) return;
+  box.querySelectorAll(".row[draggable=true]").forEach(el => {
+    el.ondragstart = e => { dragKey = el.dataset.key; el.classList.add("drag-src"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "warble-action:" + dragKey); };
+    el.ondragend = () => { dragKey = null; box.querySelectorAll(".row").forEach(r => r.classList.remove("drag-src", "drop-above", "drop-below")); };
+    el.ondragover = e => { if (!dragKey) return; e.preventDefault(); const below = e.offsetY > el.offsetHeight / 2; box.querySelectorAll(".row").forEach(r => r.classList.remove("drop-above", "drop-below")); if (el.dataset.key !== dragKey) el.classList.add(below ? "drop-below" : "drop-above"); };
+    el.ondrop = e => {
+      if (!dragKey) return; e.preventDefault();
+      const target = el.dataset.key, below = el.classList.contains("drop-below");
+      const keys = mineList().map(a => a.key).filter(k => k !== dragKey);
+      let at = keys.indexOf(target); if (at < 0) return;
+      keys.splice(below ? at + 1 : at, 0, dragKey);
+      dragKey = null; saveOrder(keys);
+    };
+  });
+}
+
+/* ---------------- menus ---------------- */
+function closeMenu() { if (S.menu) { S.menu.remove(); S.menu = null; } document.querySelectorAll("[aria-expanded=true]").forEach(b => b.setAttribute("aria-expanded", "false")); }
+function popup(btn, html) {
+  closeMenu();
+  const m = document.createElement("div"); m.className = "pop"; m.setAttribute("role", "menu"); m.innerHTML = html;
+  document.body.appendChild(m); S.menu = m; btn.setAttribute("aria-expanded", "true");
+  const r = btn.getBoundingClientRect();
+  const left = Math.max(8, Math.min(r.right - m.offsetWidth, innerWidth - m.offsetWidth - 8));
+  const up = r.bottom + m.offsetHeight + 8 > innerHeight && r.top > m.offsetHeight + 8;
+  m.style.left = left + scrollX + "px"; m.style.top = (up ? r.top - m.offsetHeight - 4 : r.bottom + 4) + scrollY + "px";
+  return m;
+}
+function actionMenu(btn) {
+  const a = findAction(btn.dataset.menu); if (!a) return;
+  const d = n => { const x = today0(); x.setDate(x.getDate() + n); return iso(x); };
+  const nextMon = (((8 - today0().getDay()) % 7) || 7);
+  const m = popup(btn, `<div class="grp">Due</div><button data-due="${d(0)}">Today</button><button data-due="${d(1)}">Tomorrow</button><button data-due="${d(nextMon)}">Next week</button><button data-due="pick">Pick a date…</button>${a.due ? `<button data-due="">No date</button>` : ""}
+   <div class="grp">Who</div>${a.owner || a.origin !== "Mine" ? `<button data-to="">Take it back (mine)</button>` : ""}<button data-give="1">Give to someone…</button>
+   <div class="grp"></div><button data-dropit="1" class="danger">Drop it (no longer needed)</button>`);
+  m.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return;
+    if ("due" in b.dataset) {
+      if (b.dataset.due === "pick") { const inp = document.createElement("input"); inp.type = "date"; inp.value = a.due || todayISO(); m.innerHTML = ""; m.appendChild(inp); inp.focus(); inp.onchange = () => { if (inp.value) { closeMenu(); redate(a.key, inp.value); } }; return; }
+      closeMenu(); redate(a.key, b.dataset.due || null);
+    } else if ("to" in b.dataset) { closeMenu(); delegate(a.key, null); }
+    else if (b.dataset.give) giveMenu(btn, a);
+    else if (b.dataset.dropit) { closeMenu(); drop(a.key); }
+  };
+}
+function giveMenu(btn, a) {
+  const names = [...new Set([...(D.team || []), ...people().map(p => p.name), ...(D.peopleTab || []).map(p => p.name)])].filter(n => n !== a.owner);
+  const m = popup(btn, `<input placeholder="Give to…" aria-label="Find a person"><div class="list" style="display:grid"></div>`);
+  const draw = q => { m.querySelector(".list").innerHTML = names.filter(n => !q || n.toLowerCase().includes(q)).slice(0, 40).map(n => `<button data-who="${esc(n)}">${esc(n)}</button>`).join("") || `<div class="grp">No one matches</div>`; };
+  draw("");
+  const inp = m.querySelector("input"); inp.focus();
+  inp.oninput = () => draw(inp.value.trim().toLowerCase());
+  inp.onkeydown = e => { if (e.key === "Enter") { const b = m.querySelector("button[data-who]"); if (b) b.click(); } if (e.key === "Escape") closeMenu(); };
+  m.onclick = e => { const b = e.target.closest("button[data-who]"); if (b) { closeMenu(); delegate(a.key, b.dataset.who); } };
+}
+function voiceMenu(btn) {
+  const name = btn.dataset.vmenu;
+  const m = popup(btn, `<button data-v="rename">Rename…</button><button data-v="merge">Merge into another person…</button><button data-v="forget" class="danger">Forget this voice</button>`);
+  m.onclick = e => { const b = e.target.closest("button[data-v]"); if (b) { closeMenu(); bridge("voice", {action: b.dataset.v, name}); } };
+}
+
+/* ---------------- clicks ---------------- */
+document.addEventListener("click", e => {
+  if (S.menu && !e.target.closest(".pop") && !e.target.closest("[data-menu],[data-vmenu]")) closeMenu();
+  const el = e.target.closest("button,a"); if (!el) return;
+  const d = el.dataset;
+  const href = el.getAttribute("href");
+  if (el.tagName === "A" && (!href || href === "#")) e.preventDefault();
+  if (el.tagName === "A" && href && href !== "#" && APP) { e.preventDefault(); bridge("open", {url: el.href}); return; }
+  if (d.go) go(d.go);
+  else if (d.tick) { const a = findAction(d.tick); if (a) tick(d.tick, !a.done); }
+  else if (d.menu) { if (S.menu && el.getAttribute("aria-expanded") === "true") closeMenu(); else actionMenu(el); }
+  else if (d.vmenu) { if (S.menu && el.getAttribute("aria-expanded") === "true") closeMenu(); else voiceMenu(el); }
+  else if (d.mf) { S.mf = d.mf; render(); }
+  else if (d.who) { S.who = d.who; render(); }
+  else if (d.noparse) { S.noParse = true; addParse(); $("#addt")?.focus(); }
+  else if (d.person) { S.person = d.person; render(); }
+  else if (d.personGo) { const n = d.personGo; if (peopleList().some(p => p.name === n)) { S.person = n; S.ppMode = "people"; S.ppQ = ""; go("people"); } else toast(`${n} doesn't have a page yet.`); }
+  else if (d.ppmode) { S.ppMode = d.ppmode; render(); }
+  else if (d.group) { S.group = d.group; render(); }
+  else if (d.showcalls) { S.meetQ = d.showcalls; S.meet = null; go("meetings"); }
+  else if (d.resum) { S.asked.add(d.resum); write({type: "person_summary", name: d.resum, force: true}).catch(err => toast(err.message, null, null, true)); }
+  else if (d.meet) { S.meet = d.meet; render(); }
+  else if (d.meetGo) { S.meet = d.meetGo; S.meetQ = ""; go("meetings"); }
+  else if (d.share) { bridge("share", {path: d.share}); }
+  else if (d.transcript) { bridge("transcript", {path: d.transcript}); }
+  else if (d.topic && !e.target.closest("[data-untopic]")) { S.topic = d.topic; render(); }
+  else if (d.topicGo) { S.topic = d.topicGo; go("insights"); }
+  else if (d.untopic) {
+    const t = (I().topics || []).find(x => x.id === d.untopic); if (!t) return;
+    write({type: "insights_remove", id: t.id, title: t.title}).then(() => toast(`Ticked off · ${t.title}`, "Undo", () => write({type: "insights_restore", id: t.id, title: t.title}).catch(err => toast(err.message, null, null, true)), false, 6000)).catch(err => toast(err.message, null, null, true));
+  }
+  else if (d.unreq) { write({type: "insights_remove", id: "req:" + d.unreq, title: d.unreq}).catch(err => toast(err.message, null, null, true)); }
+  else if (d.restore) { write({type: "insights_restore", id: d.restore, title: d.title}).then(() => toast(`Put back · ${d.title}`)).catch(err => toast(err.message, null, null, true)); }
+  else if (d.refresh) { write({type: "insights_refresh"}).then(() => toast("Rereading your notes. Insights update in a few minutes.")).catch(err => toast(err.message, null, null, true)); }
+  else if (d.addnext) { const t = (I().topics || []).find(x => x.id === d.addnext); if (t) addAction(t.nextStep, null, null).then(() => { S.added.add("n:" + t.id); render(); }).catch(err => toast(err.message, null, null, true)); }
+  else if (d.addsug) { const [tid, i] = d.addsug.split(":"), t = (I().topics || []).find(x => x.id === tid), a = t && t.suggestedActions[+i]; if (a) addAction(a.text, a.due, null).then(() => { S.added.add(`s:${tid}:${i}`); render(); }).catch(err => toast(err.message, null, null, true)); }
+  else if (d.askTopic) { S.askTopic = d.askTopic; go("ask"); $("#chatt")?.focus(); }
+  else if (d.cleartopic) { S.askTopic = null; render(); }
+  else if (d.askq) { ask(d.askq, d.topicTitle || null); }
+  else if (d.newchat) { if (chatCtrl) chatCtrl.abort(); chat = []; saveChat(); render(); }
+  else if (d.retry) { const m = chat[+d.retry], q = chat[+d.retry - 1]; if (m && q) { chat.splice(+d.retry - 1, 2); ask(q.text, q.topic); } }
+  else if (d.dq) { answer(d.dq, d.a); }
+  else if (d.rnrm) { write({type: "run_note_remove", id: d.rnrm}).then(() => toast("Note removed")).catch(err => toast(err.message, null, null, true)); }
+  else if (d.bridge) { bridge(d.bridge); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeMenu(); });
+
+/* ---------------- from IBM Warble (the app) ---------------- */
+window.warbleGo = page => go(page);
+window.warbleTheme = t => { document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; };
+window.warbleVoices = list => { S.voices = Array.isArray(list) ? list : []; render(); };
+window.warbleToast = (msg, err) => toast(msg, null, null, !!err);
+window.warbleDropHover = on => { const s = $("#inboxStrip"); if (s) s.classList.toggle("over", !!on); $("#dropnote").hidden = !on || !!s; };
+window.warbleShowPerson = name => { S.person = name; S.ppMode = "people"; go("people"); };
+
+/* ---------------- start ---------------- */
+if (!APP) {
+  const mq = matchMedia("(prefers-color-scheme: light)");
+  const apply = () => { document.documentElement.dataset.theme = mq.matches ? "light" : "dark"; };
+  apply(); mq.addEventListener("change", apply);
+}
+S.page = (location.hash.slice(1) && P[location.hash.slice(1)]) ? location.hash.slice(1) : "today";
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (P[h] && h !== S.page) go(h); });
+function connect() {
+  const es = new EventSource("/events");
+  es.addEventListener("snapshot", ev => { applySnapshot(JSON.parse(ev.data)); if (!(S.page === "ask" && chatCtrl)) render(); });
+  es.onerror = () => {};
+}
+render();
+refresh();
+connect();
+setInterval(() => { if (D && S.page === "today") render(); }, 5 * 60 * 1000);
+bridge("ready");
+</script>
+</body>
+</html>

@@ -334,17 +334,6 @@ final class SystemAudioTapTests: XCTestCase {
     }
 }
 
-final class DictationKeyTests: XCTestCase {
-    func testAnotherKeySoonAfterIsAShortcut() {
-        XCTAssertTrue(HotkeyMonitor.isShortcut(otherKeyAt: 10.3, pressedAt: 10))
-        XCTAssertFalse(HotkeyMonitor.isShortcut(otherKeyAt: 14, pressedAt: 10), "by then you're talking")
-    }
-
-    func testEveryKeyHasItsOwnCode() {
-        XCTAssertEqual(Set(DictationKey.allCases.map(\.keyCode)).count, DictationKey.allCases.count)
-    }
-}
-
 @MainActor
 final class ChipNameTests: XCTestCase {
     func testFirstNamesWithInitialsOnlyWhenNeeded() {

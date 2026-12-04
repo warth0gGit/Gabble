@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// Speech engines the user can choose between. Both run entirely on this Mac.
+/// Speech engines for call transcripts. Both run entirely on this Mac.
 enum RecognitionModel: String, CaseIterable, Identifiable {
     case appleOnDevice
     case parakeet
@@ -18,9 +18,9 @@ enum RecognitionModel: String, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .appleOnDevice:
-            return "Built into macOS. Smooth live typing and nothing to download."
+            return "Built into macOS, with nothing to download."
         case .parakeet:
-            return "Faster, better with names and jargon from your Word List, and re-reads each call recording when the call ends for a cleaner transcript. Downloads about 700 MB once."
+            return "Better with the names and jargon in Names & jargon, and re-reads each call recording when the call ends for a cleaner transcript. Downloads about 700 MB once."
         }
     }
 }
@@ -65,44 +65,20 @@ enum SpeechAccent: String, CaseIterable, Identifiable {
 final class AppState: ObservableObject {
     private let defaults: UserDefaults
 
-    @Published var dictationEnabled: Bool {
-        didSet { defaults.set(dictationEnabled, forKey: Keys.dictationEnabled) }
-    }
     @Published var recognitionModel: RecognitionModel {
         didSet { defaults.set(recognitionModel.rawValue, forKey: Keys.recognitionModel) }
     }
     @Published var speechAccent: SpeechAccent {
         didSet { defaults.set(speechAccent.rawValue, forKey: SpeechAccent.defaultsKey) }
     }
-    /// Microphone for dictation: MicrophoneChoice.builtIn, .systemDefault or a device UID.
-    @Published var microphone: String {
-        didSet { defaults.set(microphone, forKey: MicrophoneChoice.defaultsKey) }
-    }
-    @Published var dictationKey: DictationKey {
-        didSet { defaults.set(dictationKey.rawValue, forKey: Keys.dictationKey) }
-    }
-    @Published var liveTyping: Bool {
-        didSet { defaults.set(liveTyping, forKey: Keys.liveTyping) }
-    }
-    @Published var sendAfterDictating: Bool {
-        didSet { defaults.set(sendAfterDictating, forKey: Keys.sendAfterDictating) }
-    }
-    @Published var inFieldIndicator: Bool {
-        didSet { defaults.set(inFieldIndicator, forKey: Keys.inFieldIndicator) }
-    }
-    @Published var cleanupEnabled: Bool {
-        didSet { defaults.set(cleanupEnabled, forKey: Keys.cleanupEnabled) }
-    }
     @Published var promptForCalls: Bool {
         didSet { defaults.set(promptForCalls, forKey: Keys.promptForCalls) }
     }
+    /// The names of the call apps Warble watches (built-in ones and any you added).
     @Published var callApps: [String] {
         didSet { defaults.set(callApps, forKey: Keys.callApps) }
     }
-    /// What a plain click on the menu bar icon does.
-    @Published var menuBarClick: MenuBarClick {
-        didSet { defaults.set(menuBarClick.rawValue, forKey: Keys.menuBarClick) }
-    }
+    /// Where transcripts are saved: the "Call Transcripts" folder in your notes.
     @Published var masterFolderPath: String {
         didSet { defaults.set(masterFolderPath, forKey: Keys.masterFolderPath) }
     }
@@ -118,19 +94,11 @@ final class AppState: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         Self.migrateSettingsFromGabble(into: defaults)
-        dictationEnabled = defaults.object(forKey: Keys.dictationEnabled) as? Bool ?? true
         recognitionModel = RecognitionModel(rawValue: defaults.string(forKey: Keys.recognitionModel) ?? "")
             ?? .appleOnDevice
         speechAccent = SpeechAccent.saved(in: defaults)
-        microphone = MicrophoneChoice.saved(in: defaults)
-        dictationKey = DictationKey(rawValue: defaults.string(forKey: Keys.dictationKey) ?? "") ?? .fn
-        liveTyping = defaults.object(forKey: Keys.liveTyping) as? Bool ?? true
-        cleanupEnabled = defaults.object(forKey: Keys.cleanupEnabled) as? Bool ?? true
-        inFieldIndicator = defaults.object(forKey: Keys.inFieldIndicator) as? Bool ?? true
-        sendAfterDictating = defaults.object(forKey: Keys.sendAfterDictating) as? Bool ?? false
         promptForCalls = defaults.object(forKey: Keys.promptForCalls) as? Bool ?? true
         callApps = defaults.stringArray(forKey: Keys.callApps) ?? Self.defaultCallApps
-        menuBarClick = MenuBarClick(rawValue: defaults.string(forKey: Keys.menuBarClick) ?? "") ?? .transcribe
         masterFolderPath = defaults.string(forKey: Keys.masterFolderPath) ?? Self.defaultMasterFolder
     }
 
@@ -140,8 +108,7 @@ final class AppState: ObservableObject {
         guard defaults === UserDefaults.standard,
               !defaults.bool(forKey: "migratedFromGabble"),
               let old = UserDefaults(suiteName: "com.warth0g.gabble") else { return }
-        let keys = ["dictationEnabled", "recognitionModel", "cleanupEnabled", "dictationKey",
-                    "promptForCalls", "callApps", "masterFolderPath", "systemAudioRequested"]
+        let keys = ["recognitionModel", "promptForCalls", "callApps", "masterFolderPath", "systemAudioRequested"]
         for key in keys {
             if let value = old.object(forKey: key), defaults.object(forKey: key) == nil {
                 defaults.set(value, forKey: key)
@@ -151,31 +118,9 @@ final class AppState: ObservableObject {
     }
 
     private enum Keys {
-        static let dictationEnabled = "dictationEnabled"
         static let recognitionModel = "recognitionModel"
-        static let cleanupEnabled = "cleanupEnabled"
-        static let liveTyping = "liveTyping"
-        static let inFieldIndicator = "inFieldIndicator"
-        static let sendAfterDictating = "sendAfterDictating"
-        static let dictationKey = "dictationKey"
         static let promptForCalls = "promptForCalls"
         static let callApps = "callApps"
-        static let menuBarClick = "menuBarClick"
         static let masterFolderPath = "masterFolderPath"
-    }
-}
-
-/// What clicking the menu bar icon does. Jonny never used it to dictate
-/// (he holds the shortcut key), so by default it starts transcribing.
-enum MenuBarClick: String, CaseIterable, Identifiable {
-    case transcribe, dictate
-
-    var id: String { rawValue }
-
-    var displayName: String {
-        switch self {
-        case .transcribe: return "Start or stop transcribing"
-        case .dictate: return "Start or stop dictating"
-        }
     }
 }

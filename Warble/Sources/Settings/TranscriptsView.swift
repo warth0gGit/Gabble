@@ -7,9 +7,11 @@ import SwiftUI
 struct TranscriptsView: View {
     @EnvironmentObject private var calls: CallController
     @Binding var query: String
+    /// A call to open and scroll to, when Meetings asked for one.
+    var focus: URL? = nil
 
     var body: some View {
-        TranscriptsBrowser(library: calls.library, query: $query)
+        TranscriptsBrowser(library: calls.library, query: $query, focus: focus)
     }
 }
 
@@ -22,12 +24,15 @@ private struct TranscriptsBrowser: View {
     @EnvironmentObject private var calls: CallController
     @ObservedObject var library: CallLibrary
     @Binding var query: String
+    let focus: URL?
     @State private var filter: TranscriptFilter? = .all
     @State private var when: When = .any
     @State private var expanded: URL?
     @State private var sharing: ShareTarget?
     @State private var checking = false
     @State private var problem: String?
+    /// The focus call already opened, so a later refresh doesn't jump back to it.
+    @State private var focused: URL?
 
     enum When: String, CaseIterable, Identifiable {
         case any = "Any time", week = "Past week", month = "Past month"
@@ -171,7 +176,8 @@ private struct TranscriptsBrowser: View {
         let said = Dictionary(shown.compactMap { item in item.said.map { (item.entry.url, $0) } }, uniquingKeysWith: { a, _ in a })
         let groups = CallLibraryLogic.byDay(shown.map { $0.entry })
         let folders = CallLibraryLogic.folderTree(library.entries).map { $0.path }
-        return ScrollView {
+        return ScrollViewReader { reader in
+          ScrollView {
             LazyVStack(alignment: .leading, spacing: 2, pinnedViews: [.sectionHeaders]) {
                 if groups.isEmpty {
                     Text(emptyText)
@@ -193,6 +199,7 @@ private struct TranscriptsBrowser: View {
                                 onSpeakers: { calls.reopenCheck(); checking = true },
                                 onMove: { move(entry, to: $0) }
                             )
+                            .id(entry.url)
                         }
                     } header: {
                         Text(group.day.uppercased())
@@ -208,6 +215,26 @@ private struct TranscriptsBrowser: View {
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 18)
+          }
+          .onAppear { openFocus(reader) }
+          .onChange(of: focus) { _, _ in openFocus(reader) }
+          .onChange(of: library.entries.count) { _, _ in openFocus(reader) }
+        }
+    }
+
+    /// Open the call Meetings asked for and scroll to it, once it's in the list.
+    private func openFocus(_ reader: ScrollViewProxy) {
+        guard let focus, focused != focus else { return }
+        let path = focus.standardizedFileURL.path
+        guard let entry = library.entries.first(where: { $0.url.standardizedFileURL.path == path })
+                ?? library.entries.first(where: { $0.url.lastPathComponent == focus.lastPathComponent }) else { return }
+        focused = focus
+        filter = .all
+        when = .any
+        expanded = entry.url
+        let id = entry.url
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            withAnimation(.easeOut(duration: 0.2)) { reader.scrollTo(id, anchor: .top) }
         }
     }
 

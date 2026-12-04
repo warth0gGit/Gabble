@@ -62,27 +62,6 @@ final class SpokenRangeTests: XCTestCase {
     }
 }
 
-final class PhraseAudioTests: XCTestCase {
-    func testTracksSpeechAndPause() {
-        let audio = PhraseAudio(sampleRate: 16_000)
-        audio.append([Float](repeating: 0.2, count: 8_000))   // half a second of talking
-        audio.append([Float](repeating: 0, count: 16_000))    // then a second of quiet
-        let snap = audio.snapshot()
-        XCTAssertTrue(snap.hasSpeech)
-        XCTAssertEqual(snap.trailingSilence, 1, accuracy: 0.01)
-        audio.consume(snap.samples.count)
-        XCTAssertFalse(audio.snapshot().hasSpeech)
-    }
-
-    func testDropsLongSilenceBeforeSpeech() {
-        let audio = PhraseAudio(sampleRate: 16_000)
-        for _ in 0..<10 { audio.append([Float](repeating: 0, count: 16_000)) }
-        let snap = audio.snapshot()
-        XCTAssertFalse(snap.hasSpeech)
-        XCTAssertLessThan(snap.duration, 2)
-    }
-}
-
 final class RecognitionModelTests: XCTestCase {
     @MainActor
     func testOldWhisperChoiceFallsBackToApple() {

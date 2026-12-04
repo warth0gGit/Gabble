@@ -22,6 +22,10 @@ enum WarbleColor {
     static let text = adaptive(dark: 0xF4F4F4, light: 0x161616)
     /// Carbon Red 60 (#DA1E28): the "IBM internal use only" label, in both modes.
     static let internalRed = adaptive(dark: 0xDA1E28, light: 0xDA1E28)
+    /// The Status dot while nothing is recording: Green 40 (#42BE65) / Green 50 (#24A148).
+    static let ready = adaptive(dark: 0x42BE65, light: 0x24A148)
+    /// The Status dot while recording: Red 50 (#FA4D56) / Red 60 (#DA1E28).
+    static let recording = adaptive(dark: 0xFA4D56, light: 0xDA1E28)
 
     /// A colour that follows the window's light or dark appearance.
     private static func adaptive(dark: UInt32, light: UInt32) -> Color {
@@ -52,8 +56,8 @@ enum AppearanceChoice: String, CaseIterable, Identifiable {
         AppearanceChoice(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .system
     }
 
-    /// Applies the choice to every IBM Warble window. Floating panels (the
-    /// dictation capsule, the call panel) set their own dark look and ignore this.
+    /// Applies the choice to every IBM Warble window. The floating call
+    /// panel sets its own dark look and ignores this.
     @MainActor
     func apply() {
         switch self {

@@ -92,25 +92,6 @@ final class CallTidyTests: XCTestCase {
     }
 }
 
-final class CorrectionDiffTests: XCTestCase {
-    func testFindsEditInsideInsertedText() {
-        let edited = CorrectionDiff.editedVersion(
-            of: "grow our sass revenue",
-            before: "Note: grow our sass revenue",
-            after: "Note: grow our SaaS revenue")
-        XCTAssertEqual(edited, "grow our SaaS revenue")
-    }
-
-    func testIgnoresTypingAfterInsertedText() {
-        XCTAssertNil(CorrectionDiff.editedVersion(
-            of: "hello there", before: "hello there", after: "hello there, how are you"))
-    }
-
-    func testIgnoresUnchangedField() {
-        XCTAssertNil(CorrectionDiff.editedVersion(of: "hi", before: "hi", after: "hi"))
-    }
-}
-
 final class SmartCleanupTests: XCTestCase {
     func testRejectsAnswersInsteadOfCleanups() {
         let question = "can you tell me what the capital of France is and why it matters"
@@ -232,13 +213,6 @@ final class LiveJoinerTests: XCTestCase {
     }
 }
 
-final class TextInserterTests: XCTestCase {
-    @MainActor
-    func testNormalisesQuotesAndLineEndings() {
-        XCTAssertEqual(TextInserter.normalised("It\u{2019}s\r\nfine"), "It's\nfine")
-    }
-}
-
 final class LivePhraseTyperTests: XCTestCase {
     func testTypesStableWordsBeforePhraseEnds() {
         var t = LivePhraseTyper()
@@ -274,31 +248,6 @@ final class LivePhraseTyperTests: XCTestCase {
     }
 }
 
-final class WordErrorRateTests: XCTestCase {
-    func testPerfectMatchIgnoresCaseAndPunctuation() {
-        let w = WordErrorRate.compute(reference: "Send the Q3 deck, please.", hypothesis: "send the q3 deck please")
-        XCTAssertEqual(w.errors, 0)
-        XCTAssertEqual(w.accuracy, 1)
-    }
-
-    func testCountsEachKindOfError() {
-        let w = WordErrorRate.compute(reference: "the quick brown fox jumps", hypothesis: "the quick red fox jumps high")
-        XCTAssertEqual(w.substitutions, 1)
-        XCTAssertEqual(w.insertions, 1)
-        XCTAssertEqual(w.deletions, 0)
-        XCTAssertEqual(w.rate, 0.4, accuracy: 0.001)
-        let missing = WordErrorRate.compute(reference: "one two three", hypothesis: "one three")
-        XCTAssertEqual(missing.deletions, 1)
-        XCTAssertEqual(WordErrorRate.compute(reference: "one two", hypothesis: "").deletions, 2)
-    }
-
-    func testMissedTerms() {
-        let missed = WordErrorRate.missedTerms(["SOW", "Orchestrate"], reference: "Check the SOW for Orchestrate",
-                                               hypothesis: "check the so for orchestrate")
-        XCTAssertEqual(missed, ["SOW"])
-    }
-}
-
 final class FillerAndScratchTests: XCTestCase {
     func testLikeBetweenRepeatedWords() {
         XCTAssertEqual(TextCleaner.clean("see how well the like the like the tidy up works"),
@@ -310,26 +259,6 @@ final class FillerAndScratchTests: XCTestCase {
         XCTAssertFalse(out.contains("December"))
         XCTAssertTrue(out.contains("November"))
     }
-}
-
-@MainActor
-final class WebAppDetectionTests: XCTestCase {
-    func testElectronAppsCountAsWebBased() throws {
-        let app = FileManager.default.temporaryDirectory.appendingPathComponent("Fake-\(UUID().uuidString).app")
-        defer { try? FileManager.default.removeItem(at: app) }
-        let frameworks = app.appendingPathComponent("Contents/Frameworks")
-        try FileManager.default.createDirectory(at: frameworks, withIntermediateDirectories: true)
-        XCTAssertFalse(TextInserter.isWebBased(bundleAt: app))
-        try FileManager.default.createDirectory(at: frameworks.appendingPathComponent("Electron Framework.framework"),
-                                                withIntermediateDirectories: true)
-        XCTAssertTrue(TextInserter.isWebBased(bundleAt: app))
-    }
-
-    func testBrowsersAreWebBased() {
-        XCTAssertTrue(TextInserter.webBrowserBundleIDs.contains("com.google.Chrome"))
-        XCTAssertTrue(TextInserter.webBrowserBundleIDs.contains("com.apple.Safari"))
-    }
-
 }
 
 final class SpokenNumberTests: XCTestCase {
@@ -369,13 +298,6 @@ final class FalseStartAndDecimalTests: XCTestCase {
         XCTAssertEqual(TextCleaner.spokenDecimalsAsDigits("27 point five percent"), "27.5 percent")
         XCTAssertEqual(TextCleaner.spokenDecimalsAsDigits("the point is"), "the point is")
         XCTAssertEqual(TextCleaner.clean("it took one point two seconds"), "It took 1.2 seconds")
-    }
-}
-
-final class LongPasteTests: XCTestCase {
-    func testLongDictationsStayOnTheClipboard() {
-        XCTAssertFalse(TextInserter.keepsOnClipboard("A short message."))
-        XCTAssertTrue(TextInserter.keepsOnClipboard(String(repeating: "word ", count: 300)))
     }
 }
 

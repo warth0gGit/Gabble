@@ -25,6 +25,10 @@ struct LexiconEntry: Codable, Identifiable, Hashable {
     var state: State = .confirmed
     var timesSeen: Int = 1
     var added: Date = Date()
+    /// Person, Client, Product, Acronym or Other (Settings › Names & jargon).
+    var kind: String? = nil
+
+    static let kinds = ["Person", "Client", "Product", "Acronym", "Other"]
 }
 
 /// Pure text helpers for growing the lexicon automatically. Kept free of UI and
@@ -179,7 +183,7 @@ final class LexiconStore: ObservableObject {
         "warball", "war ball", "warbel", "warbal", "willball", "warbler app",
     ].map { TextCleaner.Replacement(heard: $0, written: $0 == "warbler app" ? "Warble app" : "Warble") }
 
-    func add(term: String, soundsLike: [String] = [], meaning: String = "",
+    func add(term: String, soundsLike: [String] = [], meaning: String = "", kind: String? = nil,
              source: LexiconEntry.Source = .manual, state: LexiconEntry.State = .confirmed) {
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -189,9 +193,12 @@ final class LexiconStore: ObservableObject {
                 entries[index].soundsLike.append(s)
             }
             if state == .confirmed { entries[index].state = .confirmed }
+            if let kind { entries[index].kind = kind }
         } else {
-            entries.append(LexiconEntry(term: trimmed, soundsLike: soundsLike, meaning: meaning,
-                                        source: source, state: state))
+            var entry = LexiconEntry(term: trimmed, soundsLike: soundsLike, meaning: meaning,
+                                     source: source, state: state)
+            entry.kind = kind
+            entries.append(entry)
         }
         save()
     }

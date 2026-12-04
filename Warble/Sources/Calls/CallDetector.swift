@@ -18,7 +18,8 @@ struct CallApp: Equatable {
     /// in use: your microphone, plus whatever this Mac plays.
     static let manual = CallApp(name: "Meeting", bundlePrefixes: [], capturesAllSound: true)
 
-    static let all: [CallApp] = [
+    /// The call apps Warble knows out of the box.
+    static let builtIn: [CallApp] = [
         CallApp(name: "Microsoft Teams", bundlePrefixes: ["com.microsoft.teams"]),
         CallApp(name: "Zoom", bundlePrefixes: ["us.zoom."]),
         CallApp(name: "Google Meet", bundlePrefixes: ["com.google.chrome", "com.apple.safari", "company.thebrowser.browser",
@@ -32,6 +33,46 @@ struct CallApp: Equatable {
                                                    "process:avconferenced"],
                 capturesAllSound: true, prefersTap: true),
     ]
+
+    /// Other call apps offered under Settings › Calls › + Add app. The bundle
+    /// IDs are prefixes, so each covers the app's variants.
+    static let suggested: [CallApp] = [
+        CallApp(name: "Amazon Chime", bundlePrefixes: ["com.amazon.amazon-chime"]),
+        CallApp(name: "Discord", bundlePrefixes: ["com.hnc.discord"]),
+        CallApp(name: "GoTo Meeting", bundlePrefixes: ["com.logmein."]),
+        CallApp(name: "RingCentral", bundlePrefixes: ["com.ringcentral."]),
+    ]
+
+    /// Where the apps you added are saved: a list of ["name", "bundleID"] pairs.
+    static let customKey = "customCallApps"
+
+    /// Apps you added yourself in Settings › Calls.
+    static func custom(in defaults: UserDefaults = .standard) -> [CallApp] {
+        let saved = defaults.array(forKey: customKey) as? [[String: String]] ?? []
+        return saved.compactMap { item in
+            guard let name = item["name"], let id = item["bundleID"], !name.isEmpty, !id.isEmpty else { return nil }
+            return CallApp(name: name, bundlePrefixes: [id.lowercased()])
+        }
+    }
+
+    /// Every app Warble can watch: the built-in ones and the ones you added.
+    static var all: [CallApp] {
+        builtIn + custom().filter { app in !builtIn.contains { $0.name == app.name } }
+    }
+
+    /// Saves an app you added, so Warble can watch it from now on.
+    static func addCustom(name: String, bundleID: String, in defaults: UserDefaults = .standard) {
+        var saved = defaults.array(forKey: customKey) as? [[String: String]] ?? []
+        saved.removeAll { $0["name"] == name }
+        saved.append(["name": name, "bundleID": bundleID.lowercased()])
+        defaults.set(saved, forKey: customKey)
+    }
+
+    static func removeCustom(name: String, in defaults: UserDefaults = .standard) {
+        var saved = defaults.array(forKey: customKey) as? [[String: String]] ?? []
+        saved.removeAll { $0["name"] == name }
+        defaults.set(saved, forKey: customKey)
+    }
 
     static func matching(bundleID: String, enabledNames: [String]) -> CallApp? {
         let id = bundleID.lowercased()

@@ -9,3 +9,8 @@ DerivedData/
 *.log
 .DS_Store
 xcuserdata/
+# Python bytecode (never shipped inside the signed app)
+__pycache__/
+*.pyc
+# Downloaded build tools (bundled Python)
+build-deps/

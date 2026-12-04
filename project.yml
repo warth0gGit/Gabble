@@ -26,6 +26,12 @@ targets:
     sources:
       - path: Warble/Sources
       - path: Warble/Resources
+      # The pages (Today, Actions, People…): a small Python server and its web
+      # page, copied as one folder to Contents/Resources/Dashboard. The build
+      # adds Python itself (Contents/Resources/python) after compiling.
+      - path: Warble/Dashboard
+        type: folder
+        buildPhase: resources
     info:
       path: Warble/Info.plist
       properties:
@@ -36,9 +42,12 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
         LSMinimumSystemVersion: "26.0"
-        NSMicrophoneUsageDescription: Warble listens to your microphone so it can turn your speech into text and transcribe calls.
-        NSSpeechRecognitionUsageDescription: Warble uses on-device speech recognition to transcribe what you say.
-        NSAudioCaptureUsageDescription: Warble records the other people on your calls so it can transcribe the whole conversation.
+        NSMicrophoneUsageDescription: IBM Warble listens to your microphone during calls and meetings so it can transcribe your side of the conversation.
+        NSSpeechRecognitionUsageDescription: IBM Warble uses on-device speech recognition to transcribe your calls.
+        NSAudioCaptureUsageDescription: IBM Warble records the other people on your calls so it can transcribe the whole conversation.
+        # The pages are served by IBM Warble itself on this Mac (127.0.0.1).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         NSCalendarsFullAccessUsageDescription: Warble reads meeting attendees and times so it can name speakers and file transcripts automatically.
     entitlements:
       path: Warble/Warble.entitlements
