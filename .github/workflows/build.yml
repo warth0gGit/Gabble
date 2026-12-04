@@ -166,6 +166,7 @@ jobs:
           APP=build/Build/Products/Release/Warble.app
           "$APP/Contents/Resources/python/bin/python3" -B -I DashboardTests/smoke.py "$APP"
 
+      # Only the public release step at the end uses this, and it's off for IBM Warble.
       - name: Zip the app
         run: |
           ditto -c -k --keepParent build/Build/Products/Release/Warble.app "Warble${BUILD_NUMBER}.zip"
@@ -179,23 +180,39 @@ jobs:
           rm -rf "$STAGE" && mkdir -p "$STAGE"
           ditto build/Build/Products/Release/Warble.app "$STAGE/IBM Warble.app"
           cp "packaging/ibm/Start Here.pdf" "$STAGE/Start Here.pdf"
-          DMG="Install-IBM-Warble-${BUILD_NUMBER}.dmg"
+          # A short name that reads well in Downloads, e.g. "IBM Warble 51.dmg".
+          DMG="IBM Warble ${BUILD_NUMBER}.dmg"
           echo "DMG_NAME=$DMG" >> "$GITHUB_ENV"
           tiffutil -cathidpicheck packaging/ibm/dmg-background.png "packaging/ibm/dmg-background@2x.png" -out "$RUNNER_TEMP/background.tiff" || cp packaging/ibm/dmg-background.png "$RUNNER_TEMP/background.tiff"
+          # Once it's opened, the disk shows the IBM Warble icon (desktop, Finder sidebar, window title).
+          ICONSET="$RUNNER_TEMP/IBMWarble.iconset" ICONS=Warble/Resources/Assets.xcassets/AppIcon.appiconset
+          rm -rf "$ICONSET" && mkdir -p "$ICONSET"
+          for pair in 16:16x16 32:16x16@2x 32:32x32 64:32x32@2x 128:128x128 256:128x128@2x 256:256x256 512:256x256@2x 512:512x512 1024:512x512@2x; do
+            cp "$ICONS/icon_${pair%%:*}.png" "$ICONSET/icon_${pair#*:}.png"
+          done
+          VOLICON=()
+          if iconutil -c icns "$ICONSET" -o "$RUNNER_TEMP/IBMWarble.icns"; then
+            VOLICON=(--volicon "$RUNNER_TEMP/IBMWarble.icns")
+          fi
           brew install create-dmg || true
+          styled() {
+            create-dmg \
+              --volname "Install IBM Warble" \
+              "$@" \
+              --background "$RUNNER_TEMP/background.tiff" \
+              --window-pos 200 120 --window-size 660 420 \
+              --icon-size 96 --text-size 13 \
+              --icon "IBM Warble.app" 170 170 \
+              --app-drop-link 490 170 \
+              --icon "Start Here.pdf" 330 330 \
+              --hide-extension "IBM Warble.app" \
+              --no-internet-enable \
+              "$DMG" "$STAGE"
+          }
           # The styled window needs Finder scripting, which CI machines sometimes refuse:
           # fall back to a plain image with the same files and an Applications shortcut.
-          if command -v create-dmg >/dev/null && create-dmg \
-               --volname "Install IBM Warble" \
-               --background "$RUNNER_TEMP/background.tiff" \
-               --window-pos 200 120 --window-size 660 420 \
-               --icon-size 96 --text-size 13 \
-               --icon "IBM Warble.app" 170 170 \
-               --app-drop-link 490 170 \
-               --icon "Start Here.pdf" 330 330 \
-               --hide-extension "IBM Warble.app" \
-               --no-internet-enable \
-               "$DMG" "$STAGE"; then
+          # The disk icon needs Apple's old SetFile tool: if that's gone, keep the styled window without it.
+          if command -v create-dmg >/dev/null && { styled "${VOLICON[@]}" || { [ ${#VOLICON[@]} -gt 0 ] && echo "::warning::Disk icon failed; trying without it" && rm -f "$DMG" rw.*.dmg && styled; }; }; then
             echo "DMG_STYLE=styled" >> "$GITHUB_ENV"
           else
             echo "::warning::Styled disk image failed; making a plain one"
@@ -207,11 +224,13 @@ jobs:
           hdiutil verify "$DMG"
           ls -la "$DMG"
 
+      # The .dmg goes up as it is, not zipped, so the run page offers "IBM Warble 51.dmg"
+      # and that file is what lands in Downloads. (The artifact takes the file's name.)
       - name: Upload IBM Warble disk image
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: IBMWarble${{ env.BUILD_NUMBER }}
           path: ${{ env.DMG_NAME }}
+          archive: false
 
       - name: Upload build log on failure
         if: failure()
@@ -220,15 +239,10 @@ jobs:
           name: logs
           path: "*.log"
 
-      - name: Upload app
-        uses: actions/upload-artifact@v4
-        with:
-          name: Warble${{ env.BUILD_NUMBER }}
-          path: Warble*.zip
 
       - name: Publish download link
         # Off since build 49: IBM Warble is for IBMers only, so it is not put on the
-        # public release page. Jonny downloads the IBMWarbleN artifact and shares it via Box.
+        # public release page. Jonny downloads the "IBM Warble N.dmg" artifact and shares it via Box.
         if: false
         env:
           GH_TOKEN: ${{ github.token }}
