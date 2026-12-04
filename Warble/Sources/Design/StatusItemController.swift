@@ -159,7 +159,7 @@ final class StatusItemController: NSObject {
             stop.image = NSImage(systemSymbolName: "stop.circle", accessibilityDescription: nil)
             stop.target = self
             menu.addItem(stop)
-            let next = NSMenuItem(title: "Next call: save this one, keep transcribing", action: #selector(nextCall), keyEquivalent: "")
+            let next = NSMenuItem(title: "New call started: save the last one, keep transcribing", action: #selector(nextCall), keyEquivalent: "")
             next.image = NSImage(systemSymbolName: "forward.end", accessibilityDescription: nil)
             next.target = self
             menu.addItem(next)

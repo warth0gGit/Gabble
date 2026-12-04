@@ -254,7 +254,7 @@ struct CallPanelView: View {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "forward.end.fill").font(.system(size: 7, weight: .bold))
-                        Text("Next call").font(.plexCaption.weight(.medium))
+                        Text("New call started").font(.plexCaption.weight(.medium))
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
