@@ -10,13 +10,14 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 
 import config
 
 VAULT = config.VAULT
 VAULT_NAME = os.path.basename(VAULT)
-WATCH_DIRS = ("", "Meetings", "Daily", "People", "Programs", "Context")
+WATCH_DIRS = ("", "Meetings", "Daily", "People", "Programs", "Context", "Market")
 
 TASK_RE = re.compile(r"^- \[( |x|X|-)\] (.*)$")   # "-" = dropped (Obsidian Tasks "cancelled")
 ID_RE = re.compile(r"\s*🆔 ((?:sb|tm)-[0-9a-f]{6})")
@@ -623,6 +624,187 @@ def inbox_files():
             "exists": os.path.isdir(config.INBOX)}
 
 
+# ---------------------------------------------------------------- Market (briefings in the vault's Market/ folder)
+# Daily briefings (Warble's own morning sweep, or a copy of a bulletin), conference briefings and position papers.
+# Each note: frontmatter type: market, kind (daily, conference, position), title, date, source, optional link (https),
+# original ([[file.pdf]]) and alert (one line about something to know or act on: the Today banner and the Market badge).
+MARKET_DIR = "Market"
+MK_SKIP = {"AGENTS.md", "README.md", "CLAUDE.md"}
+MK_ITEM_RE = re.compile(r"^###\s+(\d+)[.)]\s+(.+)$")
+MK_LINK_RE = re.compile(r"\[([^\]]+)\]\((https://[^)\s]+)\)")
+MK_MEANS_RE = re.compile(r"^\*\*What (?:it|this) means(?: for you)?:?\*\*:?\s*(.*)$", re.I)
+MK_ALERT_DAYS = 14          # an older alert no longer raises the banner or the badge
+MK_NOTES_MAX = 40           # the newest notes the page gets
+MK_BODY_MAX = 40000
+MK_DIR = os.path.join(config.HOME, "market")
+MK_SEEN = os.path.join(MK_DIR, "seen.json")
+MK_STATE = os.path.join(MK_DIR, "state.json")
+
+
+def market_kind(who):
+    """competitor, market or ibm, from who a story is about ("Salesforce", "Governance research", "IBM")."""
+    w = (who or "").lower()
+    if re.search(r"\bibm\b|watsonx", w):
+        return "ibm"
+    if re.search(r"research|survey|analyst|regulat|market|report|study|policy|\blaw\b|standard", w):
+        return "market"
+    return "competitor"
+
+
+def market_items(body):
+    """The numbered stories of a daily briefing: ### 1. Title, a "3 Dec · Salesforce" line, the story,
+    **What it means for you:** and a line of source links."""
+    items, cur = [], None
+    for line in body.splitlines():
+        m = MK_ITEM_RE.match(line)
+        if m:
+            cur = {"title": m.group(2).strip(), "meta": "", "text": [], "means": [], "links": []}
+            items.append(cur)
+            continue
+        if line.startswith(("# ", "## ", "### ")):   # any other heading ends the story
+            cur = None
+        if cur is None:
+            continue
+        t = line.strip()
+        if not t:
+            continue
+        mm = MK_MEANS_RE.match(t)
+        if mm:
+            cur["means"].append(mm.group(1).strip())
+            continue
+        links = MK_LINK_RE.findall(t)
+        if links and not MK_LINK_RE.sub("", t).strip(" ·|-–—,"):
+            cur["links"] += [{"label": a, "url": u} for a, u in links]
+            continue
+        if not cur["meta"] and not cur["text"] and not cur["means"] and len(t) <= 80 and " · " in t:
+            cur["meta"] = t
+            continue
+        (cur["means"] if cur["means"] else cur["text"]).append(t)
+    out = []
+    for it in items:
+        when, _, who = it["meta"].partition(" · ")
+        out.append({"title": it["title"], "when": when.strip(), "who": who.strip(), "kind": market_kind(who),
+                    "text": " ".join(it["text"]), "means": " ".join(it["means"]), "links": it["links"][:4]})
+    return out
+
+
+def market_bullets(body, heading_rx):
+    """The bullets under the first '## ' heading that matches."""
+    out, on = [], False
+    for line in body.splitlines():
+        if line.startswith("## "):
+            if out:
+                break
+            on = bool(re.search(heading_rx, line[3:], re.I))
+            continue
+        m = re.match(r"^\s*[-*]\s+(.+)$", line) if on else None
+        if m:
+            out.append(m.group(1).strip())
+    return out
+
+
+def market_file(name):
+    """A file in the Market folder by name (e.g. an original PDF), as a path inside the vault."""
+    base = os.path.join(VAULT, MARKET_DIR)
+    for root, dirs, files in os.walk(base):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        if name in files:
+            return os.path.relpath(os.path.join(root, name), VAULT)
+    return None
+
+
+def market_note(rel, text, mtime):
+    fm = frontmatter(text)
+    if fm.get("type") and fm["type"].lower() != "market":
+        return None
+    body = FM_RE.sub("", text, count=1).replace("\r", "")
+    name = os.path.splitext(os.path.basename(rel))[0]
+    h1 = re.search(r"^# (.+)$", body, re.M)
+    if h1:
+        body = body[:h1.start()] + body[h1.end():]
+    date = fm.get("date", "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        m = re.match(r"\d{4}-\d{2}-\d{2}", name)
+        date = m.group(0) if m else dt.date.fromtimestamp(mtime).isoformat()
+    kind = (fm.get("kind") or "").lower()
+    if kind not in ("daily", "conference", "position"):
+        kind = "daily" if re.search(r"daily|sweep", rel, re.I) else "other"
+    link = fm.get("link", "")
+    original = None
+    m = re.search(r"\[\[([^\]|#]+)", fm.get("original", ""))
+    if m:
+        orel = market_file(m.group(1).strip())
+        if orel:
+            original = {"name": m.group(1).strip(), "url": "file://" + urllib.parse.quote(os.path.join(VAULT, orel))}
+    alert = " ".join(fm.get("alert", "").split())
+    body = re.sub(r"(?m)^\\\*", "*", body).strip()
+    note = {
+        "id": rel, "title": " ".join((fm.get("title") or (h1.group(1) if h1 else name)).split()), "date": date, "kind": kind,
+        "source": fm.get("source", ""), "link": link if link.startswith("https://") else "",
+        "original": original, "url": file_url(rel), "mtime": int(mtime),
+        "alert": alert, "alertId": (rel + "#" + hashlib.sha1(alert.encode()).hexdigest()[:8]) if alert else None,
+        "takeaways": market_bullets(body, r"takeaway"),
+        "items": market_items(body) if kind == "daily" else [],
+        "summary": "",
+        "body": body[:MK_BODY_MAX],
+    }
+    if kind != "daily":   # first plain paragraph, for the card
+        for para in re.split(r"\n\s*\n", body):
+            para = para.strip()
+            if para and not para.startswith(("#", "-", "*", "|", ">")) and len(para) > 60 and " · " not in para.split("\n")[0]:
+                note["summary"] = " ".join(para.split())[:400]
+                break
+    return note
+
+
+def market_seen():
+    try:
+        with open(MK_SEEN) as f:
+            data = json.load(f)
+        return set(x for x in data.get("seen", []) if isinstance(x, str))
+    except (OSError, ValueError, AttributeError):
+        return set()
+
+
+def market_state():
+    """The morning sweep: running now, last finished, last error (from market.py's state file)."""
+    try:
+        with open(MK_STATE) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = {}
+    st = st if isinstance(st, dict) else {}
+    running = bool(st.get("running")) and time.time() - float(st.get("started") or 0) < 1200   # older: it crashed
+    return {"running": running, "started": st.get("started"), "how": st.get("how"), "finished": st.get("finished"),
+            "error": st.get("error") if not running else None, "last": st.get("last")}
+
+
+def market():
+    base = os.path.join(VAULT, MARKET_DIR)
+    notes = []
+    for root, dirs, files in os.walk(base):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and d != "Originals"]
+        for f in files:
+            if not f.endswith(".md") or f in MK_SKIP:
+                continue
+            p = os.path.join(root, f)
+            try:
+                with open(p, encoding="utf-8", errors="replace") as fh:
+                    text = fh.read(200000)
+                mtime = os.path.getmtime(p)
+            except OSError:
+                continue
+            n = market_note(os.path.relpath(p, VAULT), text, mtime)
+            if n:
+                notes.append(n)
+    notes.sort(key=lambda n: (n["date"], n["mtime"]), reverse=True)
+    notes = notes[:MK_NOTES_MAX]
+    seen, cutoff = market_seen(), (dt.date.today() - dt.timedelta(days=MK_ALERT_DAYS)).isoformat()
+    for n in notes:
+        n["alertNew"] = bool(n["alertId"]) and n["alertId"] not in seen and n["date"] >= cutoff
+    return {"notes": notes, "state": market_state(), "exists": os.path.isdir(base)}
+
+
 def saved_order():
     try:
         with open(os.path.join(config.HOME, "order.json")) as f:
@@ -671,6 +853,7 @@ def snapshot():
         "links": {"home": obsidian_url("Home"), "actions": obsidian_url("Actions")},
         "meetingsTab": meetings_tab(acts),
         "inboxFiles": inbox_files(),
+        "market": market(),
         "order": saved_order(),
         "team": [p["name"] for p in tm],
         "settings": config.settings(),

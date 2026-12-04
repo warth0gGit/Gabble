@@ -750,14 +750,19 @@ struct NotesSettings: View {
 
 struct MarketSettings: View {
     @ObservedObject private var settings = DashboardSettings.shared
+    @ObservedObject private var server = DashboardServer.shared
     @State private var newTopic = ""
+    @State private var status = MarketStatus()
+    @State private var runNote: String?
 
     var body: some View {
-        Text("Market watch comes in a later build. What you set here is saved, and it starts from it.")
+        Text("Each morning IBM Warble searches the web for news about what you follow and saves a short briefing in your notes (the Market folder). When something needs you, Today shows a banner and Market shows a badge.")
             .font(.plexCallout)
             .foregroundStyle(WarbleColor.idle)
+            .fixedSize(horizontal: false, vertical: true)
         SettingsCard {
-            SettingsRow(title: "Companies and topics I follow") {
+            SettingsRow(title: "Companies and topics I follow",
+                        help: "Leave it empty and Warble works out your market from your notes.") {
                 VStack(alignment: .trailing, spacing: 8) {
                     FlowLayout(spacing: 6) {
                         ForEach(settings.market.follow, id: \.self) { topic in
@@ -781,13 +786,45 @@ struct MarketSettings: View {
                     .toggleStyle(.switch)
             }
             SettingsRow(title: "Daily sweep",
-                        help: "When Warble searches the web for news. Your briefing is ready a few minutes later.") {
+                        help: "When Warble searches the web for news. If your Mac is asleep then, it runs when you next open it. Your briefing is ready a few minutes later.") {
                 HStack(spacing: 8) {
                     TimePicker(label: "Time", time: $settings.market.at)
                     DayPicker(days: $settings.market.days)
                 }
             }
+            SettingsRow(title: "Latest briefing") {
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack(spacing: 8) {
+                        if status.running {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(statusText)
+                            .font(.plexCallout)
+                            .foregroundStyle(status.error != nil && !status.running ? WarbleColor.recording : WarbleColor.text)
+                            .multilineTextAlignment(.trailing)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Run now", action: runNow)
+                            .disabled(status.running || server.port == nil)
+                    }
+                    if let runNote {
+                        Text(runNote)
+                            .font(.plexCaption)
+                            .foregroundStyle(WarbleColor.idle)
+                    }
+                }
+                .frame(maxWidth: 520, alignment: .trailing)
+            }
         }
+        .task(id: server.port) { await watchStatus() }
+    }
+
+    private var statusText: String {
+        if status.running { return "Searching the web now. It takes a few minutes." }
+        if let error = status.error { return error }
+        guard let at = status.lastAt else { return "None yet." }
+        let date = Date(timeIntervalSince1970: at)
+        let day = Calendar.current.isDateInToday(date) ? "Today" : date.formatted(.dateTime.weekday(.wide).day().month(.wide))
+        return "\(day) at \(date.formatted(date: .omitted, time: .shortened))\(status.lastAlert ? ", with an alert" : "")"
     }
 
     private func addTopic() {
@@ -797,6 +834,57 @@ struct MarketSettings: View {
             settings.market.follow.append(topic)
         }
         newTopic = ""
+    }
+
+    /// Keeps the status line current: every few seconds while a sweep runs, else every 15 s.
+    private func watchStatus() async {
+        while !Task.isCancelled {
+            if let fresh = await MarketStatus.load(port: server.port) { status = fresh }
+            try? await Task.sleep(for: .seconds(status.running ? 3 : 15))
+        }
+    }
+
+    private func runNow() {
+        guard let port = server.port, let url = URL(string: "http://127.0.0.1:\(port)/api/market_run") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("{}".utf8)
+        status.running = true
+        runNote = nil
+        Task {
+            let reply = try? await URLSession.shared.data(for: request)
+            let code = (reply?.1 as? HTTPURLResponse)?.statusCode ?? 0
+            if code != 200 {
+                let json = reply.flatMap { try? JSONSerialization.jsonObject(with: $0.0) } as? [String: Any]
+                runNote = json?["error"] as? String ?? "IBM Warble's notes service isn't responding. Try again in a moment."
+            }
+            try? await Task.sleep(for: .seconds(1))
+            if let fresh = await MarketStatus.load(port: server.port) { status = fresh }
+        }
+    }
+}
+
+/// The morning sweep, as the pages' server reports it (GET /info).
+struct MarketStatus: Equatable {
+    var running = false
+    var error: String?
+    var lastAt: Double?
+    var lastAlert = false
+
+    static func load(port: Int?) async -> MarketStatus? {
+        guard let port, let url = URL(string: "http://127.0.0.1:\(port)/info"),
+              let (data, _) = try? await URLSession.shared.data(from: url),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let market = json["market"] as? [String: Any] else { return nil }
+        var status = MarketStatus()
+        status.running = (market["running"] as? Bool ?? false) || (market["busy"] as? Bool ?? false)
+        status.error = market["error"] as? String
+        if let last = market["last"] as? [String: Any] {
+            status.lastAt = (last["at"] as? NSNumber)?.doubleValue
+            status.lastAlert = last["alert"] as? Bool ?? false
+        }
+        return status
     }
 }
 

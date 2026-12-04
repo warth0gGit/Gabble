@@ -22,11 +22,20 @@ final class DashboardWeb: NSObject, ObservableObject {
         var id: URL { note }
     }
 
+    /// A Settings tab a page asked to open (Market's "Edit what I follow").
+    struct SettingsRequest: Equatable {
+        var tab: String
+        var id = UUID()
+    }
+
     /// The page showing, by the page's own name: today, actions, people,
     /// meetings, insights, market, ask or housekeeping.
     @Published private(set) var page = "today"
     /// Questions waiting in Housekeeping, for the badge on Settings.
     @Published private(set) var housekeeping = 0
+    /// Market alerts you haven't seen yet, for the badge on Market.
+    @Published private(set) var market = 0
+    @Published var settingsRequest: SettingsRequest?
     @Published var transcriptRequest: TranscriptRequest?
     @Published var shareRequest: ShareRequest?
 
@@ -68,11 +77,16 @@ final class DashboardWeb: NSObject, ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// Shows a page (from the sidebar, or Settings › Housekeeping).
+    /// Shows a page you picked (in the sidebar, or Settings › Housekeeping). The page is told it was you, so
+    /// opening Market counts as seeing its new alerts.
     func show(_ name: String) {
-        guard name != page else { return }
+        guard name != page else {
+            // Back on the page you were on (from Settings, say): opening Market still counts as seeing it.
+            if name == "market" { call("warbleGo", name, true) }
+            return
+        }
         page = name
-        call("warbleGo", name)
+        call("warbleGo", name, true)
     }
 
     /// Follows the window's light or dark look.
@@ -140,6 +154,9 @@ final class DashboardWeb: NSObject, ObservableObject {
             if let name = body["page"] as? String, name != page { page = name }
         case "counts":
             housekeeping = (body["housekeeping"] as? NSNumber)?.intValue ?? 0
+            market = (body["market"] as? NSNumber)?.intValue ?? 0
+        case "settings":
+            if let tab = body["tab"] as? String { settingsRequest = SettingsRequest(tab: tab) }
         case "open":
             if let text = body["url"] as? String, let url = URL(string: text) { NSWorkspace.shared.open(url) }
         case "share":

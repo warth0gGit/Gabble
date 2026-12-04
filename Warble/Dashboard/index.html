@@ -159,6 +159,23 @@ details.fold>summary::before{content:"▸ ";color:var(--helper)} details.fold[op
 #toast button{border:0;background:none;color:inherit;font-weight:600;text-decoration:underline;padding:0}
 .empty{padding:20px;color:var(--text2);text-align:center}
 .banner{border-left:3px solid var(--amber);background:var(--amberbg);padding:10px 14px;color:var(--text)}
+/* Market */
+.mkalert{border-left:3px solid var(--amber);background:var(--amberbg);padding:12px 14px;display:grid;gap:8px}
+.mkalert .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.mkalert .txt{font-weight:600;max-width:90ch}
+.brief{border-left:3px solid var(--accent)}
+.brief ul{padding-left:18px;display:grid;gap:6px}
+.brief li{max-width:96ch}
+.mcard h3{font-size:14px}
+.cards.loose{align-items:start}   /* an opened story doesn't stretch the others */
+.mcard .src{border-top:1px solid var(--line);padding-top:8px;display:grid;gap:6px;font-size:13px}
+.mcard .means{border-left:3px solid var(--ok);background:var(--bg);padding:8px 10px;display:grid;gap:4px;font-size:13px}
+.mcard[role=button]{cursor:pointer} .mcard[role=button]:hover{border-color:var(--accent)}
+.mcard .go{color:var(--link);font-size:13px}
+.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.mdbody{display:grid;gap:10px;max-width:84ch;overflow-wrap:anywhere}
+.mdbody ul,.mdbody ol{padding-left:20px;display:grid;gap:4px;margin:0}
+.mkdate{font-family:var(--mono);font-size:12px;color:var(--helper);min-width:92px}
 @media (max-width:900px){.two,.two.even,.ins{grid-template-columns:1fr}main.page{padding:18px 16px 40px}}
 </style>
 </head>
@@ -177,7 +194,8 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "
 const PAGES = [["today", "Today"], ["actions", "Actions"], ["people", "People"], ["meetings", "Meetings"], ["insights", "Insights"], ["market", "Market"], ["ask", "Ask"], ["housekeeping", "Housekeeping"]];
 let D = null;
 const S = {page: "today", mf: "All", who: "All", person: null, ppMode: "people", group: null, ppQ: "", meet: null, meetQ: "", topic: null,
-  addSel: "", addDate: "", noParse: false, voices: [], asked: new Set(), menu: null, added: new Set(), decAns: {}};
+  addSel: "", addDate: "", noParse: false, voices: [], asked: new Set(), menu: null, added: new Set(), decAns: {},
+  mk: "All", mkNote: null, mkOpen: new Set(), mkSeen: new Set(), mkAdded: new Set(), mkLook: 0};
 
 /* ---------------- dates ---------------- */
 const pad = n => String(n).padStart(2, "0");
@@ -361,9 +379,9 @@ function inline(s, links) {
     .replace(/\[([^\]\u0000]+)\]\((https:\/\/[^)\s\u0000]+)\)/g, (m, label, u) => `<a href="${u}">${label}</a>`)
     .replace(/\u0000(\d+)\u0000/g, (m, i) => slots[+i]);
 }
-function md(text, links) {
+function md(text, links, breaks) {   /* breaks: keep single line breaks, as Obsidian shows them */
   let out = "", list = null, para = [];
-  const flushP = () => { if (para.length) { out += `<p>${inline(para.join(" "), links)}</p>`; para = []; } };
+  const flushP = () => { if (para.length) { out += `<p>${breaks ? para.map(l => inline(l, links)).join("<br>") : inline(para.join(" "), links)}</p>`; para = []; } };
   const flushL = () => { if (list) { out += `</${list}>`; list = null; } };
   for (const raw of String(text ?? "").replace(/\r/g, "").split("\n")) {
     const l = raw.trimEnd(); let m;
@@ -408,6 +426,7 @@ P.today = () => {
   return `
  <div class="ph"><h2>${h < 12 ? "Good morning" : h < 17 ? "Good afternoon" : "Good evening"}${call ? `, ${esc(call)}` : ""}</h2><span class="helper">${new Date().toLocaleDateString("en-US", {weekday: "long", day: "numeric", month: "long"})}</span></div>
  ${D.vault && !D.vault.exists ? `<div class="banner">IBM Warble can't find your notes folder (${esc(D.vault.path)}). Choose it in Settings › Notes &amp; AI.</div>` : ""}
+ ${(() => { const al = mkAlerts(); return al.length ? mkAlertBox(al[0], true) + (al.length > 1 ? `<a data-go="market" class="helper">${al.length - 1} more in Market ›</a>` : "") : ""; })()}
  ${focus || focusA ? `<div class="card focus"><span class="eyebrow">Focus now</span>
    <h3 style="font-size:17px">${focus ? partsHTML(focus.parts) : partsHTML(focusA.parts)}</h3>
    ${focusA ? `<span class="muted">${focusA.source ? `From ${esc(focusA.source)}` : "On your list"}${focusA.due ? ` · ${days(focusA.due) < 0 ? "overdue since " + esc(fmt(focusA.due)) : "due " + esc(rel(focusA.due).toLowerCase())}` : ""}</span>` : ""}
@@ -591,9 +610,77 @@ P.insights = () => {
  </div>`;
 };
 
-P.market = () => `
- <div class="ph"><h2>Market</h2><span class="tag blue">Coming in a later build</span></div>
- <div class="card"><h3>A daily briefing on your market</h3><span class="muted">Each morning Warble will search the web for news about the companies and topics you follow, and put a short briefing here: competitor moves, market shifts and IBM news, each with its sources. You'll choose what to follow, and when the sweep runs, in Settings › Market watch.</span></div>`;
+/* Market: briefings saved in the notes' Market folder (Warble's morning sweep, conference briefings, papers) */
+const MK = () => (D && D.market) || {notes: [], state: {}, exists: false};
+const MKIND = {daily: "Daily briefing", conference: "Conference", position: "Position", other: "Note"};
+const SKIND = {competitor: "Competitors", market: "Market", ibm: "IBM"};
+const STAG = {competitor: "", market: "amber", ibm: "blue"};
+const mkNew = n => !!(n.alert && n.alertNew && !S.mkSeen.has(n.alertId));
+const mkAlerts = () => MK().notes.filter(mkNew);
+const firstSentence = t => { const m = String(t || "").match(/^.*?[.!?](?=\s|$)/); return m ? m[0] : String(t || ""); };
+function mkWhen() {
+  const m = settings().market || {}, d = Array.isArray(m.days) && m.days.length === 7 ? m.days.map(Boolean) : [true, true, true, true, true, false, false];
+  const names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"], on = names.filter((x, i) => d[i]);
+  const when = on.length === 7 ? "every day" : on.length === 5 && d.slice(0, 5).every(Boolean) ? "on weekdays" : on.length ? "on " + on.join(", ") : "";
+  return when ? `Warble searches the web at ${clock(m.at || "06:00")} ${when}` : "The morning sweep is off (no days chosen)";
+}
+function markSeen(ids) {
+  ids = ids.filter(i => i && !S.mkSeen.has(i)); if (!ids.length) return;
+  ids.forEach(i => S.mkSeen.add(i)); render();
+  write({type: "market_seen", ids}).catch(() => {});
+}
+function mkAlertBox(n, onToday) {
+  const fresh = mkNew(n);
+  return `<div class="mkalert" role="note"><div class="top"><span class="eyebrow">${onToday ? "Market · needs you" : "Needs you"}</span>${fresh ? '<span class="tag due">New</span>' : ""}<span class="helper" style="margin-left:auto">${esc(rel(n.date))} · ${esc(short(n.title, 64))}</span></div>
+  <div class="txt">${inline(n.alert, {})}</div>
+  <div class="chips">${onToday || S.mkNote !== n.id ? `<button class="btn small${onToday ? "" : " ghost"}" data-mknote="${esc(n.id)}">Read the briefing</button>` : ""}<button class="btn ghost small" data-mkact="${esc(n.id)}"${S.mkAdded.has(n.id) ? " disabled" : ""}>${S.mkAdded.has(n.id) ? "Added ✓" : "+ Add to my actions"}</button>${fresh ? `<button class="btn ghost small" data-mkseen="${esc(n.alertId)}">Got it</button>` : ""}</div></div>`;
+}
+function mkStory(n, s, i) {
+  const id = n.id + "#" + i, open = S.mkOpen.has(id);
+  return `<div class="card mcard"><div class="ch"><span class="tag ${STAG[s.kind] || ""}">${esc(s.who || SKIND[s.kind] || "News")}</span>${s.when ? `<span class="helper" style="margin-left:auto">${esc(s.when)}</span>` : ""}</div>
+   <h3>${inline(s.title, {})}</h3><span class="muted">${inline(open ? s.text : firstSentence(s.text), {})}</span>
+   ${open ? `${s.means ? `<div class="means"><span class="lbl">What it means for you</span><div>${inline(s.means, {})}</div></div>` : ""}${(s.links || []).length ? `<div class="src">${s.links.map(l => `<a href="${esc(l.url)}">${esc(l.label)} ↗</a>`).join("")}</div>` : ""}` : ""}
+   <a data-mkstory="${esc(id)}">${open ? "Less" : (s.links || []).length ? `What it means and sources (${s.links.length}) ›` : "What it means ›"}</a></div>`;
+}
+const mkDoc = n => `<div class="card mcard" data-mknote="${esc(n.id)}" role="button" tabindex="0"><div class="ch"><span class="tag ${n.kind === "position" ? "blue" : ""}">${esc(MKIND[n.kind] || "Note")}</span>${n.alert ? '<span class="tag amber">Alert</span>' : ""}<span class="helper" style="margin-left:auto">${esc(fmt(n.date))}</span></div>
+  <h3>${esc(n.title)}</h3>${n.summary ? `<span class="muted clamp">${inline(n.summary, {})}</span>` : ""}<span class="go">Read ›</span></div>`;
+function mkReader(n) {
+  const links = n.original ? {[n.original.name]: n.original.url} : {};
+  return `
+ <div class="ph"><a data-mkback="1">‹ Market</a></div>
+ <div class="fpanel">
+  <div class="kick"><span class="tag ${n.kind === "position" ? "blue" : ""}">${esc(MKIND[n.kind] || "Note")}</span><span>${esc(fmt(n.date))}${n.source ? " · " + esc(n.source) : ""}</span>
+   <span class="chips" style="margin-left:auto">${n.link ? `<a class="btn ghost small" href="${esc(n.link)}">Open the original page ↗</a>` : ""}${n.original ? `<a class="btn ghost small" href="${esc(n.original.url)}">Open the PDF</a>` : ""}${n.url ? `<a class="btn ghost small" href="${esc(n.url)}">Open in Obsidian</a>` : ""}<button class="btn ghost small" data-ask-topic="${esc(n.title)}">Ask about this</button></span></div>
+  <div class="ftitle">${esc(n.title)}</div>
+  ${n.alert ? mkAlertBox(n) : ""}
+  <div class="mdbody">${md(n.body, links, true)}</div>
+ </div>`;
+}
+P.market = () => {
+  const mk = MK(), notes = mk.notes || [], st = mk.state || {};
+  if (S.mkNote) { const n = notes.find(x => x.id === S.mkNote); if (n) return mkReader(n); S.mkNote = null; }
+  const daily = notes.filter(n => n.kind === "daily"), docs = notes.filter(n => n.kind !== "daily");
+  const t = daily[0], stories = t ? t.items || [] : [];
+  const kinds = [...new Set(stories.map(x => x.kind))];
+  if (S.mk !== "All" && !kinds.includes(S.mk)) S.mk = "All";
+  const cutoff = (() => { const d = today0(); d.setDate(d.getDate() - 14); return iso(d); })();
+  const alerts = notes.filter(n => n.alert && (mkNew(n) || n.date >= cutoff)).slice(0, 3);
+  const running = st.running;
+  return `
+ <div class="ph"><h2>Market</h2><span class="helper">${esc(mkWhen())}${st.last && st.last.at ? ` · last sweep ${esc(agoTime(st.last.at))}` : ""}</span>
+  <span class="chips" style="margin-left:auto">${running ? `<span class="helper"><span class="spin"></span> Searching the web…</span>` : ""}<button class="btn ghost small" data-mkrun="1"${running ? " disabled" : ""}>↻ Run now</button>${APP ? `<button class="btn ghost small" data-settings="Market watch">Edit what I follow</button>` : ""}</span></div>
+ ${st.error ? `<div class="banner">${esc(st.error)}</div>` : ""}
+ ${alerts.map(n => mkAlertBox(n)).join("")}
+ ${t ? `<section class="card brief" aria-label="Latest briefing"><div class="ch"><span class="eyebrow">${t.date === todayISO() ? "Today's briefing" : "Latest briefing"}</span><span class="helper">${esc(rel(t.date))}${t.source ? " · " + esc(t.source) : ""}</span><a data-mknote="${esc(t.id)}" style="margin-left:auto">Read it all ›</a></div>
+   <h3 style="font-size:17px">${esc(t.title)}</h3>
+   ${(t.takeaways || []).length ? `<ul>${t.takeaways.map(x => `<li>${inline(x, {})}</li>`).join("")}</ul>` : ""}
+   ${t.link ? `<a href="${esc(t.link)}" class="helper">Open the original page ↗</a>` : ""}</section>`
+   : `<div class="card"><h3>${running ? "Making your first briefing…" : "No briefings yet"}</h3><span class="muted">${running ? "Warble is searching the web for news about what you follow. It takes a few minutes." : `${esc(mkWhen())} for news about the companies and topics you follow, and saves a short briefing in your notes (the Market folder). Anything that needs you shows here and on Today. Click Run now to make one now.`}</span></div>`}
+ ${stories.length ? `<div class="chips">${kinds.length > 1 ? ["All", ...kinds].map(k => `<button class="chip" data-mk="${esc(k)}" aria-pressed="${S.mk === k}">${esc(k === "All" ? "All" : SKIND[k] || k)}</button>`).join("") : ""}</div>
+ <div class="cards${stories.some((x, i) => S.mkOpen.has(t.id + "#" + i)) ? " loose" : ""}">${stories.map((x, i) => [x, i]).filter(([x]) => S.mk === "All" || x.kind === S.mk).map(([x, i]) => mkStory(t, x, i)).join("")}</div>` : ""}
+ ${docs.length ? `<div class="ch" style="margin-top:6px"><h3>Briefings and papers</h3><span class="helper">${docs.length}</span></div><div class="cards">${docs.map(mkDoc).join("")}</div>` : ""}
+ ${daily.length > 1 ? `<div class="card"><div class="ch"><h3>Earlier briefings</h3></div>${daily.slice(1, 11).map(n => `<div class="row" style="align-items:center"><span class="mkdate">${esc(fmt(n.date))}</span><a class="txt" data-mknote="${esc(n.id)}" style="color:var(--text)">${esc(n.title)}</a>${n.alert ? '<span class="tag amber">Alert</span>' : ""}</div>`).join("")}</div>` : ""}`;
+};
 
 let chat = [], chatCtrl = null, chatTimer = null;
 try { chat = JSON.parse(localStorage.getItem("warble-chat2") || "[]").filter(m => !m.pending).slice(-40); } catch (e) { chat = []; }
@@ -671,9 +758,11 @@ P.housekeeping = () => {
 };
 
 /* ---------------- render ---------------- */
-function go(page) {
+function go(page, user) {
   if (!P[page]) page = "today";
   const moved = S.page !== page;
+  if (page !== "market") S.mkNote = null;
+  if (user && page === "market") S.mkLook = Date.now();   // the owner opened Market: its new alerts count as seen
   S.page = page; closeMenu();
   if (!APP) history.replaceState(null, "", "#" + page);
   else if (moved) bridge("page", {page});
@@ -693,8 +782,13 @@ function render() {
   window.scrollTo(0, y);
   if (id) { const el = document.getElementById(id); if (el) { if (val != null && el.value !== val && el.tagName !== "SELECT") el.value = val; el.focus(); try { if (selStart != null) el.setSelectionRange(selStart, selEnd); } catch (e) {} } }
   wire();
-  const counts = JSON.stringify({housekeeping: openQuestions().length});
+  const counts = JSON.stringify({housekeeping: openQuestions().length, market: mkAlerts().length});
   if (counts !== lastCounts) { lastCounts = counts; bridge("counts", JSON.parse(counts)); }
+  if (S.page === "market" && S.mkLook && document.visibilityState === "visible") {
+    const ids = mkAlerts().map(n => n.alertId);
+    if (ids.length || Date.now() - S.mkLook > 10000) S.mkLook = 0;
+    if (ids.length) setTimeout(() => { if (S.page === "market" && document.visibilityState === "visible") markSeen(ids); }, 1500);
+  }
 }
 function addParse() {
   const t = $("#addt"), p = $("#addp"); if (!t || !p) return null;
@@ -833,12 +927,12 @@ function voiceMenu(btn) {
 /* ---------------- clicks ---------------- */
 document.addEventListener("click", e => {
   if (S.menu && !e.target.closest(".pop") && !e.target.closest("[data-menu],[data-vmenu]")) closeMenu();
-  const el = e.target.closest("button,a,[data-topic]"); if (!el) return;
+  const el = e.target.closest("button,a,[data-topic],[data-mknote]"); if (!el) return;
   const d = el.dataset;
   const href = el.getAttribute("href");
   if (el.tagName === "A" && (!href || href === "#")) e.preventDefault();
   if (el.tagName === "A" && href && href !== "#" && APP) { e.preventDefault(); bridge("open", {url: el.href}); return; }
-  if (d.go) go(d.go);
+  if (d.go) go(d.go, true);
   else if (d.tick) { const a = findAction(d.tick); if (a) tick(d.tick, !a.done); }
   else if (d.menu) { if (S.menu && el.getAttribute("aria-expanded") === "true") closeMenu(); else actionMenu(el); }
   else if (d.vmenu) { if (S.menu && el.getAttribute("aria-expanded") === "true") closeMenu(); else voiceMenu(el); }
@@ -874,14 +968,31 @@ document.addEventListener("click", e => {
   else if (d.dq) { answer(d.dq, d.a); }
   else if (d.rnrm) { write({type: "run_note_remove", id: d.rnrm}).then(() => toast("Note removed")).catch(err => toast(err.message, null, null, true)); }
   else if (d.bridge) { bridge(d.bridge); }
+  else if (d.mk) { S.mk = d.mk; render(); }
+  else if (d.mkstory) { S.mkOpen.has(d.mkstory) ? S.mkOpen.delete(d.mkstory) : S.mkOpen.add(d.mkstory); render(); }
+  else if (d.mknote) {
+    const n = MK().notes.find(x => x.id === d.mknote); if (!n) return;
+    if (mkNew(n)) markSeen([n.alertId]);
+    S.mkNote = n.id;
+    if (S.page === "market") render(); else go("market", true);
+    window.scrollTo(0, 0);
+  }
+  else if (d.mkback) { S.mkNote = null; render(); }
+  else if (d.mkseen) { markSeen([d.mkseen]); }
+  else if (d.mkact) {
+    const n = MK().notes.find(x => x.id === d.mkact); if (!n) return;
+    addAction(n.alert, null, null).then(() => { S.mkAdded.add(n.id); if (mkNew(n)) markSeen([n.alertId]); else render(); toast("Added to your actions"); }).catch(err => toast(err.message, null, null, true));
+  }
+  else if (d.mkrun) { el.disabled = true; write({type: "market_run"}).then(() => toast("Searching the web now. Your briefing is ready in a few minutes.")).catch(err => { toast(err.message, null, null, true); render(); }); }
+  else if (d.settings) { bridge("settings", {tab: d.settings}); }
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape") closeMenu();
-  else if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-topic]")) { e.preventDefault(); e.target.click(); }
+  else if ((e.key === "Enter" || e.key === " ") && e.target.matches && e.target.matches("[data-topic],[data-mknote][role=button]")) { e.preventDefault(); e.target.click(); }
 });
 
 /* ---------------- from IBM Warble (the app) ---------------- */
-window.warbleGo = page => go(page);
+window.warbleGo = (page, user) => go(page, !!user);   // user: the owner picked it in the sidebar
 window.warbleTheme = t => { document.documentElement.dataset.theme = t === "light" ? "light" : "dark"; };
 window.warbleVoices = list => { S.voices = Array.isArray(list) ? list : []; render(); };
 window.warbleToast = (msg, err) => toast(msg, null, null, !!err);
@@ -899,6 +1010,7 @@ window.addEventListener("hashchange", () => { const h = location.hash.slice(1); 
 function connect() {
   const es = new EventSource("/events");
   es.addEventListener("snapshot", ev => { applySnapshot(JSON.parse(ev.data)); if (!(S.page === "ask" && chatCtrl)) render(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.page === "market" && S.mkLook) render(); });
   es.onerror = () => {};
 }
 render();

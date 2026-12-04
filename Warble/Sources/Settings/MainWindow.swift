@@ -94,6 +94,11 @@ struct MainWindow: View {
             if page.isWeb { web.show(page.rawValue) }
         }
         .onChange(of: web.page) { _, name in followPage(name) }
+        .onChange(of: web.settingsRequest) { _, request in
+            guard let request, let tab = SettingsTab(rawValue: request.tab) else { return }
+            settingsTab = tab
+            page = .settings
+        }
         .onChange(of: web.transcriptRequest) { _, request in
             guard let request else { return }
             transcriptQuery = ""
@@ -123,7 +128,7 @@ struct MainWindow: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Page.sidebar) { item in
-                sidebarButton(item)
+                sidebarButton(item, badge: item == .market && web.market > 0 ? "\(web.market)" : nil)
             }
             Spacer(minLength: 16)
             Rectangle().fill(WarbleColor.line).frame(height: 1)

@@ -30,7 +30,7 @@ def system():
 
 
 RULES = """How to answer:
-- Answer ONLY from the vault. Start with Home.md, Actions.md and the relevant Programs/, Products/, People/, Meetings/ and Daily/ notes (each folder has an AGENTS.md index). Use Grep to find things. Read Call Transcripts/ only when a meeting note doesn't have the detail.
+- Answer ONLY from the vault. Start with Home.md, Actions.md and the relevant Programs/, Products/, People/, Meetings/ and Daily/ notes (each folder has an AGENTS.md index). For competitors, market news, conferences and positioning, start with Market/ (daily briefings, conference briefings and position papers, newest first by the date in the file name). Use Grep to find things. Read Call Transcripts/ only when a meeting note doesn't have the detail.
 - Hard limit: about 120 words. Lead with the answer in one or two sentences, then at most 4 short bullets. No preamble, no "Based on the vault", no remarks about how you found it, no emoji. No headings.
 - Cite sources inline as Obsidian wikilinks with exact note names (filename without .md). Give long meeting names a short alias: [[2026-11-05 Team all-hands - plans for next year, new hires|5 Nov all-hands]]. Short names stay as they are: [[Weekly sync]].
 - Give dates as "Wed 11 Nov". Say how fresh a fact is when it matters ("as of the 6 Nov meeting").

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""IBM Warble's pages (Today, Actions, People, Meetings, Insights, Ask): a local-only web server over
+"""IBM Warble's pages (Today, Actions, People, Meetings, Insights, Market, Ask): a local-only web server over
 the notes folder (an Obsidian vault). IBM Warble starts it with its own Python and shows the pages
 in its window; it stops when Warble quits.
 
@@ -20,6 +20,8 @@ in its window; it stops when Warble quits.
 - POST /api/drop    {key, dropped}         drop an action (no longer needed, not done), or restore it
 - POST /api/chat    {question, history, topic}   ask the vault; streams the answer as Server-Sent Events
 - POST /api/insights_remove {id, title} · insights_restore {id} · insights_request {title} · insights_refresh {}
+- POST /api/market_run {}                  run the morning market sweep now (Settings › Market watch › Run now)
+- POST /api/market_seen {ids}              alerts the owner has seen (they leave the Today banner and the Market badge)
 
 Every write: take the shared Actions.md lock without waiting (423 + holder if busy), re-read the file,
 find the line by its 🆔 (409 if it's gone), edit, mtime-checked atomic write, release. (The Apple
@@ -47,6 +49,7 @@ import actionslock  # noqa: E402
 import vault_data   # noqa: E402
 import chat         # noqa: E402
 import insights     # noqa: E402  (prefs lock helpers only; builds run in a subprocess)
+import market       # noqa: E402  (schedule check only; sweeps run in a subprocess)
 
 PORT = config.PORT   # the port actually bound (main() moves up if it's taken)
 VAULT = vault_data.VAULT
@@ -259,6 +262,61 @@ def op_insights_refresh(body):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- market (swept by market.py, saved in the vault's Market/)
+class MarketRunner:
+    """Runs market.py in the background: each minute when the schedule says it's due (so a Mac that was asleep
+    at sweep time catches up within a minute of waking), or at once for Run now."""
+    def __init__(self):
+        self.now = threading.Event()
+        self.busy = False
+
+    def loop(self):
+        while True:
+            forced = self.now.wait(60)
+            self.now.clear()
+            try:
+                if forced or market.due()[0]:
+                    self.run(forced)
+            except Exception as e:   # never let the timer die
+                log("market error:", e)
+
+    def run(self, forced):
+        self.busy = True
+        try:
+            proc = subprocess.Popen([sys.executable, "-B", "-I", os.path.join(HERE, "market.py"), "sweep", *([] if forced else ["--if-due"])],
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True)
+            try:
+                out, _ = proc.communicate(timeout=1000)
+            except subprocess.TimeoutExpired:
+                os.killpg(proc.pid, 9)   # market.py and the claude process it started
+                out, _ = proc.communicate()
+            log("market:", (out or "").strip()[-200:])
+        finally:
+            self.busy = False
+        if HUB:
+            HUB.publish()
+
+
+MARKET = None
+
+
+def op_market_run(body):
+    if MARKET.busy or vault_data.market_state()["running"]:
+        raise ValueError("The market sweep is already running.")
+    MARKET.busy = True    # straight away, so a second click can't queue another sweep
+    MARKET.now.set()
+    return {"ok": True}
+
+
+def op_market_seen(body):
+    ids = [str(i)[:300] for i in (body.get("ids") or []) if isinstance(i, str)][:50]
+    if ids:
+        seen = [i for i in jload(vault_data.MK_SEEN, {}).get("seen", []) if isinstance(i, str) and i not in ids]
+        os.makedirs(vault_data.MK_DIR, exist_ok=True)
+        jsave_any(vault_data.MK_SEEN, {"seen": (seen + ids)[-500:]})
+    return {"ok": True}
+
+
 def signature():
     sig = []
     for d in vault_data.WATCH_DIRS:
@@ -282,7 +340,7 @@ def signature():
                     sig.append((os.path.join(root, f), os.path.getmtime(os.path.join(root, f))))
                 except OSError:
                     pass
-    for p in list(IFILES) + [vault_data.GROUPS_FILE, SUMS, config.SETTINGS_FILE, ORDER]:
+    for p in list(IFILES) + [vault_data.GROUPS_FILE, SUMS, config.SETTINGS_FILE, ORDER, vault_data.MK_STATE, vault_data.MK_SEEN]:
         try:
             sig.append((p, os.path.getmtime(p)))
         except OSError:
@@ -756,7 +814,8 @@ def summarize_person(name, rel, mtime):
 
 OPS = {"order": op_order, "person_summary": op_person_summary, "drop": op_drop, "tick": op_tick, "redate": op_redate, "add": op_add, "answer": op_answer, "delegate": op_delegate, "run_note": op_run_note, "run_note_remove": op_run_note_remove,
        "insights_remove": op_insights_remove, "insights_restore": op_insights_restore,
-       "insights_request": op_insights_request, "insights_refresh": op_insights_refresh}
+       "insights_request": op_insights_request, "insights_refresh": op_insights_refresh,
+       "market_run": op_market_run, "market_seen": op_market_seen}
 CHAT_SLOTS = threading.BoundedSemaphore(2)
 
 
@@ -801,7 +860,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, json.dumps(snapshot()))
         if self.path.startswith("/info"):
             return self._send(200, json.dumps({"team": vault_data.team_names(), "vaultTeam": [r[0] for r in vault_data.vault_team()],
-                                               "port": PORT, "vault": VAULT}))
+                                               "port": PORT, "vault": VAULT,
+                                               "market": vault_data.market_state() | {"busy": bool(MARKET and MARKET.busy)}}))
         m = FONT_RE.fullmatch(self.path)
         if m and config.FONTS and os.path.isfile(os.path.join(config.FONTS, m.group(1))):
             with open(os.path.join(config.FONTS, m.group(1)), "rb") as f:
@@ -905,7 +965,7 @@ def watch_parent():
 
 
 def main():
-    global HUB, BUILDER, PORT
+    global HUB, BUILDER, PORT, MARKET
     srv = None
     for port in range(config.PORT, config.PORT + 10):   # the older stand-alone dashboard may still hold 8800
         try:
@@ -923,6 +983,8 @@ def main():
     threading.Thread(target=BUILDER.loop, daemon=True).start()
     threading.Thread(target=BUILDER.auto, daemon=True).start()
     BUILDER.resume()
+    MARKET = MarketRunner()
+    threading.Thread(target=MARKET.loop, daemon=True).start()
     HUB = Hub()
     threading.Thread(target=HUB.watch, daemon=True).start()
     srv.daemon_threads = True

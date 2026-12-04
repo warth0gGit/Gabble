@@ -1,8 +1,10 @@
 """Run the Claude Code CLI headless, read-only, inside the vault.
 
-Shared by the dashboard chat (streaming) and the insights builder (structured JSON).
+Shared by the dashboard chat (streaming), the insights builder and the market sweep (structured JSON).
 Tools are limited to Read / Grep / Glob, permission prompts are auto-denied (dontAsk), no MCP servers,
 no slash commands, no session saved: the CLI can look at the vault but can't change anything or go online.
+The market sweep alone adds WebSearch and WebFetch (tools=..., allow=...) so it can read the news; it still
+can't write: market.py saves the briefing itself.
 """
 import json
 import os
@@ -22,10 +24,15 @@ def env():
     return e
 
 
-def command(system, stream=False, schema=None, effort=None, budget=None):
+READ_ONLY = "Read,Grep,Glob"
+
+
+def command(system, stream=False, schema=None, effort=None, budget=None, tools=READ_ONLY, allow=None, model=None):
     # --restricted: file tools confined to the vault, no settings files (so no hooks), no code-running tools
-    cmd = [CLAUDE, "-p", "--restricted", "--model", MODEL, "--tools", "Read,Grep,Glob", "--permission-mode", "dontAsk",
+    cmd = [CLAUDE, "-p", "--restricted", "--model", model or MODEL, "--tools", tools, "--permission-mode", "dontAsk",
            "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--append-system-prompt", system]
+    if allow:   # tools that would otherwise ask (and so be refused under dontAsk), e.g. WebSearch for the market sweep
+        cmd += ["--allowedTools", allow]
     if effort:
         cmd += ["--effort", effort]
     if budget:
