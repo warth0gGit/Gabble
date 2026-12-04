@@ -166,7 +166,7 @@ struct CallPanelView: View {
     private var content: some View {
         if let error = calls.lastError, calls.state == .idle {
             Label(error, systemImage: "exclamationmark.triangle.fill")
-                .font(.callout)
+                .font(.plexCallout)
                 .foregroundStyle(.orange)
                 .fixedSize(horizontal: false, vertical: true)
             Button("OK") { calls.dismissError() }
@@ -175,10 +175,10 @@ struct CallPanelView: View {
             case .asking(let appName):
                 HStack(spacing: 8) {
                     WaveformRibbon(level: 0, isActive: false, strands: 5).frame(width: 34, height: 18)
-                    Text("Transcribe this \(shortName(appName)) call?").font(.headline)
+                    Text("Transcribe this \(shortName(appName)) call?").font(.plexHeadline)
                 }
                 Text("Warble will transcribe both sides on this Mac and save it to your Calls folder.")
-                    .font(.caption)
+                    .font(.plexCaption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
@@ -219,14 +219,14 @@ struct CallPanelView: View {
         HStack(spacing: 8) {
             PulsingDot()
             Text(appName == CallApp.manual.name ? "Transcribing" : "Transcribing \(shortName(appName)) call")
-                .font(.headline)
+                .font(.plexHeadline)
                 .lineLimit(1)
             Spacer(minLength: 4)
             ElapsedTime(since: calls.recordingStarted)
             Button {
                 calls.panelMinimized = true
             } label: {
-                Image(systemName: "minus").font(.caption.weight(.bold)).frame(width: 22, height: 22)
+                Image(systemName: "minus").font(.plexCaption.weight(.bold)).frame(width: 22, height: 22)
                     // Without this only the thin dash itself takes the click, and a
                     // click beside it drags the card instead.
                     .contentShape(Rectangle())
@@ -240,7 +240,7 @@ struct CallPanelView: View {
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "forward.end.fill").font(.system(size: 7, weight: .bold))
-                        Text("Next call").font(.caption.weight(.medium))
+                        Text("Next call").font(.plexCaption.weight(.medium))
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -257,7 +257,7 @@ struct CallPanelView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "stop.fill").font(.system(size: 7, weight: .bold))
-                    Text("Stop").font(.caption.weight(.medium))
+                    Text("Stop").font(.plexCaption.weight(.medium))
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
@@ -290,7 +290,7 @@ struct CallPanelView: View {
                     calls.newPersonTalking()
                 } label: {
                     Text("+ New")
-                        .font(.caption)
+                        .font(.plexCaption)
                         .foregroundStyle(WarbleColor.idle)
                         .padding(.vertical, 4)
                         .padding(.horizontal, 9)
@@ -312,18 +312,18 @@ struct CallPanelView: View {
         Divider()
         HStack(alignment: .firstTextBaseline) {
             Text("Who's this?")
-                .font(.subheadline.weight(.semibold))
+                .font(.plexSubheadline.weight(.semibold))
                 .foregroundStyle(CallPanelColor.amber)
             Spacer()
             // Make clear which voice this is about, so a later speaker isn't named by mistake.
             if calls.liveSpeakers.contains(where: { $0.isNew && $0.isSpeaking }) {
                 Text("Talking now")
-                    .font(.caption.weight(.semibold))
+                    .font(.plexCaption.weight(.semibold))
                     .foregroundStyle(WarbleColor.glow)
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { _ in
                     Text(lastSpoke(asking.speakerID).capitalizedFirst)
-                        .font(.caption.weight(.semibold))
+                        .font(.plexCaption.weight(.semibold))
                         .foregroundStyle(CallPanelColor.amber)
                 }
             }
@@ -331,7 +331,7 @@ struct CallPanelView: View {
         // Updates as they talk, so it's always what they're saying now. Its
         // space is kept from the start so the buttons below don't move.
         Text(calls.askingWords.isEmpty ? " " : "\u{201C}\(calls.askingWords)\u{201D}")
-            .font(.caption)
+            .font(.plexCaption)
             .italic()
             .foregroundStyle(.secondary)
             .lineLimit(4, reservesSpace: true)
@@ -344,7 +344,7 @@ struct CallPanelView: View {
                         calls.choose(suggestion)
                         returnKeyboard()
                     } label: {
-                        Text(suggestion.name).font(.caption.weight(.medium)).foregroundStyle(.primary)
+                        Text(suggestion.name).font(.plexCaption.weight(.medium)).foregroundStyle(.primary)
                         .padding(.horizontal, 9)
                         .padding(.vertical, 4)
                         .background(RoundedRectangle(cornerRadius: 8).fill(WarbleColor.surface))
@@ -365,7 +365,7 @@ struct CallPanelView: View {
             .onChange(of: whoName) { _, name in calls.answerTyping(hasText: !name.isEmpty) }
         Button("Later", action: skipVoice)
             .buttonStyle(.plain)
-            .font(.caption)
+            .font(.plexCaption)
             .foregroundStyle(.secondary)
             .help("Name them after the call")
     }
@@ -402,11 +402,11 @@ struct CallPanelView: View {
                     }
                     .frame(width: 7, height: 7)
                     Text("Who's this?")
-                        .font(.caption.weight(.semibold))
+                        .font(.plexCaption.weight(.semibold))
                         .foregroundStyle(CallPanelColor.amber)
                 } else if let talking = calls.liveSpeakers.first(where: \.isSpeaking) {
                     Text(talking.name)
-                        .font(.caption)
+                        .font(.plexCaption)
                         .foregroundStyle(WarbleColor.glow)
                         .lineLimit(1)
                 }
@@ -440,14 +440,14 @@ struct CallPanelView: View {
 
     @ViewBuilder
     private var savingSteps: some View {
-        Text("Call ended. Saving the transcript").font(.headline)
+        Text("Call ended. Saving the transcript").font(.plexHeadline)
         VStack(alignment: .leading, spacing: 7) {
             ForEach(steps) { item in
                 HStack(spacing: 8) {
                     stepMark(for: item.step)
                         .frame(width: 14, height: 14)
                     Text(item.title)
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(item.step.map { isWaiting($0) } ?? true ? .secondary : .primary)
                 }
             }
@@ -486,7 +486,7 @@ struct CallPanelView: View {
     @ViewBuilder
     private var savedHeader: some View {
         Label("Transcript saved", systemImage: "checkmark.circle.fill")
-            .font(.headline)
+            .font(.plexHeadline)
             .foregroundStyle(WarbleColor.green)
         if let stats = calls.savedStats {
             HStack(spacing: 12) {
@@ -502,19 +502,19 @@ struct CallPanelView: View {
             Text(value.formatted()).fontWeight(.semibold).foregroundStyle(.primary)
             Text(unit).foregroundStyle(.secondary)
         }
-        .font(.caption.monospacedDigit())
+        .font(.plexCaption.monospacedDigit())
     }
 
     @ViewBuilder
     private func savedCard(url: URL) -> some View {
         savedHeader
         Text(url.lastPathComponent)
-            .font(.caption)
+            .font(.plexCaption)
             .foregroundStyle(.secondary)
             .lineLimit(1)
         if let note = calls.filedNote {
             Text(note + (calls.savedStats?.summaryPending == true ? " Summary on its way." : ""))
-                .font(.caption)
+                .font(.plexCaption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -536,13 +536,13 @@ struct CallPanelView: View {
             .textFieldStyle(.roundedBorder)
             .onSubmit(applyCallName)
         Text("The date and time are added for you.")
-            .font(.caption2)
+            .font(.plexCaption2)
             .foregroundStyle(.secondary)
         Label("Where should this call go?", systemImage: "folder")
-            .font(.headline)
+            .font(.plexHeadline)
         if let title = calls.transcript?.meeting?.title, !title.isEmpty {
             Text(title)
-                .font(.caption)
+                .font(.plexCaption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
@@ -555,7 +555,7 @@ struct CallPanelView: View {
                     Image(systemName: suggestion.reason == "new folder" ? "folder.badge.plus" : "folder.fill")
                     Text(suggestion.folder).lineLimit(1)
                     Spacer()
-                    Text(suggestion.reason).font(.caption2).foregroundStyle(.secondary)
+                    Text(suggestion.reason).font(.plexCaption2).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -570,7 +570,7 @@ struct CallPanelView: View {
         }
         Button("Leave in Unfiled") { applyCallName(); calls.leaveUnfiled() }
             .buttonStyle(.plain)
-            .font(.caption)
+            .font(.plexCaption)
             .foregroundStyle(.secondary)
     }
 
@@ -616,7 +616,7 @@ struct SpeakerChip: View {
         HStack(spacing: 5) {
             SpeakingBars(active: speaker.isSpeaking)
             Text(speaker.name)
-                .font(.caption)
+                .font(.plexCaption)
                 .lineLimit(1)
         }
         .padding(.vertical, 4)
@@ -691,7 +691,7 @@ struct ElapsedTime: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             Text(Self.format(context.date.timeIntervalSince(since ?? context.date)))
-                .font(.caption.monospacedDigit())
+                .font(.plexCaption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
     }

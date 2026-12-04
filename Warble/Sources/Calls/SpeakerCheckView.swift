@@ -14,11 +14,11 @@ struct SpeakerCheckView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Check who spoke").font(.subheadline.weight(.semibold))
+                Text("Check who spoke").font(.plexSubheadline.weight(.semibold))
                 Spacer()
                 if check.toCheck > 0 {
                     Text("\(check.toCheck) to check")
-                        .font(.caption.monospacedDigit())
+                        .font(.plexCaption.monospacedDigit())
                         .foregroundStyle(CallPanelColor.amber)
                 }
             }
@@ -35,7 +35,7 @@ struct SpeakerCheckView: View {
             HStack {
                 Button("Later") { calls.postponeCheck() }
                     .buttonStyle(.plain)
-                    .font(.caption)
+                    .font(.plexCaption)
                     .foregroundStyle(.secondary)
                     .help("Keep this for the Calls page; nothing more is learned now")
                 Spacer()
@@ -52,7 +52,7 @@ struct SpeakerCheckView: View {
             ForEach(Array(check.rows.enumerated()), id: \.element.id) { index, row in
                 if row.status == .shared, row.part == 1 {
                     Text("Two voices called \(row.name ?? "")")
-                        .font(.caption2.weight(.semibold))
+                        .font(.plexCaption2.weight(.semibold))
                         .foregroundStyle(CallPanelColor.amber)
                         .padding(.top, 8)
                 }
@@ -69,7 +69,7 @@ struct SpeakerCheckView: View {
                 avatar(row)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(title(row)).font(.callout.weight(.semibold)).lineLimit(1)
+                        Text(title(row)).font(.plexCallout.weight(.semibold)).lineLimit(1)
                         Text(status(row))
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundStyle(row.needsCheck ? CallPanelColor.amber : .secondary)
@@ -94,7 +94,7 @@ struct SpeakerCheckView: View {
             // What they said, at full width so there's enough to know them by.
             if !row.quote.isEmpty {
                 Text("\u{201C}\(row.quote)\u{201D}")
-                    .font(.caption)
+                    .font(.plexCaption)
                     .italic()
                     .foregroundStyle(.secondary)
                     .lineLimit(8)
@@ -150,7 +150,7 @@ struct SpeakerCheckView: View {
                     Button(other.name ?? "") { calls.checkSame(row.id, as: other.id) }
                 }
             } label: {
-                Text("Same as…").font(.caption.weight(.medium))
+                Text("Same as…").font(.plexCaption.weight(.medium))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -160,7 +160,7 @@ struct SpeakerCheckView: View {
     private func fixButton(_ title: String, detail: String? = nil, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 0) {
-                Text(title).font(.caption.weight(.medium)).foregroundStyle(.primary)
+                Text(title).font(.plexCaption.weight(.medium)).foregroundStyle(.primary)
                 if let detail { Text(detail).font(.system(size: 10)).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, 9)

@@ -79,7 +79,7 @@ struct MainWindow: View {
             }
             .safeAreaInset(edge: .bottom) {
                 Text(Self.versionText)
-                    .font(.caption2)
+                    .font(.plexCaption2)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)

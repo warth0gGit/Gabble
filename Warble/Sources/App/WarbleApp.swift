@@ -35,7 +35,7 @@ struct WarbleApp: App {
 
     var body: some Scene {
         // The full app window, opened from the Dock.
-        Window("Warble", id: WindowID.main) {
+        Window("IBM Warble", id: WindowID.main) {
             MainWindow()
                 .environmentObject(appState)
                 .environmentObject(permissions)

@@ -121,6 +121,49 @@ jobs:
         run: |
           ditto -c -k --keepParent build/Build/Products/Release/Warble.app "Warble${BUILD_NUMBER}.zip"
 
+      # IBM Warble ships as a disk image: drag the app onto Applications,
+      # with the Start Here guide beside it. The app is renamed "IBM Warble"
+      # here (renaming the folder doesn't touch its signature).
+      - name: Make the IBM Warble disk image
+        run: |
+          STAGE="$RUNNER_TEMP/dmg"
+          rm -rf "$STAGE" && mkdir -p "$STAGE"
+          ditto build/Build/Products/Release/Warble.app "$STAGE/IBM Warble.app"
+          cp "packaging/ibm/Start Here.pdf" "$STAGE/Start Here.pdf"
+          DMG="IBM-Warble-${BUILD_NUMBER}.dmg"
+          echo "DMG_NAME=$DMG" >> "$GITHUB_ENV"
+          tiffutil -cathidpicheck packaging/ibm/dmg-background.png "packaging/ibm/dmg-background@2x.png" -out "$RUNNER_TEMP/background.tiff" || cp packaging/ibm/dmg-background.png "$RUNNER_TEMP/background.tiff"
+          brew install create-dmg || true
+          # The styled window needs Finder scripting, which CI machines sometimes refuse:
+          # fall back to a plain image with the same files and an Applications shortcut.
+          if command -v create-dmg >/dev/null && create-dmg \
+               --volname "IBM Warble" \
+               --background "$RUNNER_TEMP/background.tiff" \
+               --window-pos 200 120 --window-size 660 420 \
+               --icon-size 96 --text-size 13 \
+               --icon "IBM Warble.app" 170 170 \
+               --app-drop-link 490 170 \
+               --icon "Start Here.pdf" 330 330 \
+               --hide-extension "IBM Warble.app" \
+               --no-internet-enable \
+               "$DMG" "$STAGE"; then
+            echo "DMG_STYLE=styled" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Styled disk image failed; making a plain one"
+            rm -f "$DMG" rw.*.dmg
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "IBM Warble" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+            echo "DMG_STYLE=plain" >> "$GITHUB_ENV"
+          fi
+          hdiutil verify "$DMG"
+          ls -la "$DMG"
+
+      - name: Upload IBM Warble disk image
+        uses: actions/upload-artifact@v4
+        with:
+          name: IBMWarble${{ env.BUILD_NUMBER }}
+          path: ${{ env.DMG_NAME }}
+
       - name: Upload build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -135,7 +178,9 @@ jobs:
           path: Warble*.zip
 
       - name: Publish download link
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/claude/project-thread-anfie7' || github.ref == 'refs/heads/claude/project-thread-jr9voo')
+        # Off since build 49: IBM Warble is for IBMers only, so it is not put on the
+        # public release page. Jonny downloads the IBMWarbleN artifact and shares it via Box.
+        if: false
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

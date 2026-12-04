@@ -57,8 +57,8 @@ struct HomeView: View {
                 if !dictation.lastResult.isEmpty {
                     lastDictation
                 }
-                Text("Everything Warble hears stays on this Mac.")
-                    .font(.footnote)
+                Text("IBM internal use only. Everything Warble hears stays on this Mac.")
+                    .font(.plexFootnote)
                     .foregroundStyle(WarbleColor.idle)
             }
             .padding(24)
@@ -75,10 +75,10 @@ struct HomeView: View {
                 .frame(height: 120)
                 .frame(maxWidth: .infinity)
             Text("Talk instead of type.")
-                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                .font(.plex(28).weight(.light))
                 .foregroundStyle(.white)
             Text("Warble turns your voice into clean, finished text in any app, and soon it will transcribe and file your calls too.")
-                .font(.body)
+                .font(.plexBody)
                 .foregroundStyle(WarbleColor.idle)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -96,12 +96,12 @@ struct HomeView: View {
     private var permissionsCard: some View {
         HStack(spacing: 14) {
             Image(systemName: "lock.shield")
-                .font(.title2)
+                .font(.plexTitle2)
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Set up permissions").font(.headline)
+                Text("Set up permissions").font(.plexHeadline)
                 Text("Warble needs a few Mac permissions before it can hear you and type for you.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(WarbleColor.idle)
             }
             Spacer()
@@ -115,7 +115,7 @@ struct HomeView: View {
 
     private var lastDictation: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Last dictation").font(.caption).foregroundStyle(WarbleColor.idle)
+            Text("Last dictation").font(.plexCaption).foregroundStyle(WarbleColor.idle)
             Text(dictation.lastResult)
                 .lineLimit(4)
                 .textSelection(.enabled)
@@ -134,11 +134,11 @@ struct HomeView: View {
     private func card(icon: String, title: String, text: String, action: (String, SettingsSection)) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Image(systemName: icon)
-                .font(.title3)
+                .font(.plexTitle3)
                 .foregroundStyle(WarbleColor.green)
-            Text(title).font(.headline)
+            Text(title).font(.plexHeadline)
             Text(text)
-                .font(.callout)
+                .font(.plexCallout)
                 .foregroundStyle(WarbleColor.idle)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)

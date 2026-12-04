@@ -185,18 +185,18 @@ struct ShareCallSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Share this call").font(.title3.weight(.semibold))
+            Text("Share this call").font(.plexTitle3.weight(.semibold))
             if let call {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(call.name).font(.headline)
-                    if let when = call.when { Text(when).font(.callout).foregroundStyle(.secondary) }
+                    Text(call.name).font(.plexHeadline)
+                    if let when = call.when { Text(when).font(.plexCallout).foregroundStyle(.secondary) }
                     if !call.people.isEmpty {
-                        Text(call.people.joined(separator: ", ")).font(.callout).foregroundStyle(.secondary)
+                        Text(call.people.joined(separator: ", ")).font(.plexCallout).foregroundStyle(.secondary)
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text("The PDF always has the name, date and time, and who was on. Also include:")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.plexCallout).foregroundStyle(.secondary)
                     Toggle("Summary", isOn: $includeSummary)
                     Toggle(call.actions.isEmpty ? "Actions (none on this call)" : "Actions (\(call.actions.count))",
                            isOn: $includeActions)
@@ -209,7 +209,7 @@ struct ShareCallSheet: View {
                     .onSubmit(load)
             }
             if let problem {
-                Text(problem).font(.callout).foregroundStyle(.red)
+                Text(problem).font(.plexCallout).foregroundStyle(.red)
             }
             HStack {
                 Button("Cancel") { dismiss() }

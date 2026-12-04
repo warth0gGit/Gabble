@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>IBM Warble: Start here</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@300;400;600&family=IBM+Plex+Mono&display=swap">
+<style>
+/* Printed to "Start Here.pdf" (US Letter) and shipped inside the IBM Warble DMG. */
+@page { size: Letter; margin: 0; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: "IBM Plex Sans", Arial, sans-serif; color: #161616; background: #fff; font-size: 13px; line-height: 1.45; }
+.page { width: 8.5in; height: 11in; padding: 0 0 0.4in; page-break-after: always; display: flex; flex-direction: column; }
+.page:last-child { page-break-after: auto; }
+header { display: flex; justify-content: space-between; align-items: center; background: #161616; color: #f4f4f4; padding: 14px 0.6in; }
+.brand { font-size: 16px; } .brand b { font-weight: 600; }
+.internal { background: #da1e28; color: #fff; font-weight: 600; font-size: 11px; letter-spacing: .8px; padding: 5px 10px; text-transform: uppercase; }
+main { padding: 0.35in 0.6in 0; flex: 1; display: grid; gap: 18px; align-content: start; }
+h1 { font-weight: 300; font-size: 34px; margin: 0; line-height: 1.2; }
+h2 { font-weight: 400; font-size: 20px; margin: 0; }
+.num { font-family: "IBM Plex Mono", monospace; font-size: 12px; color: #0f62fe; letter-spacing: .3px; }
+p { margin: 0; max-width: 64ch; }
+.lead { font-size: 17px; font-weight: 300; color: #393939; }
+.step { display: grid; grid-template-columns: 1fr 3.1in; gap: 22px; border-top: 1px solid #e0e0e0; padding-top: 16px; }
+.step .txt { display: grid; gap: 8px; align-content: start; }
+.stuck { font-size: 12px; color: #525252; background: #f4f4f4; border-left: 3px solid #0f62fe; padding: 8px 10px; }
+.stuck b { color: #161616; }
+.warn { border-left-color: #da1e28; }
+.shot { background: #e0e0e0; display: grid; place-items: center; padding: 14px; min-height: 1.7in; }
+.dlg { width: 2.5in; background: #ececec; border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,.25); padding: 14px; text-align: center; font-family: -apple-system, "Helvetica Neue", sans-serif; font-size: 10px; display: grid; gap: 7px; }
+.ic { width: 40px; height: 40px; border-radius: 9px; margin: 0 auto; background: #161616 url(icon.png) center/cover; }
+.dlg b { font-size: 11px; }
+.btns { display: grid; gap: 5px; } .btns span { background: #d7d7d7; border-radius: 6px; padding: 4px; } .btns .def { background: #0a84ff; color: #fff; } .btns .no { opacity: .45; text-decoration: line-through; }
+.ring { outline: 3px solid #0f62fe; outline-offset: 3px; }
+.sys { width: 2.9in; background: #fff; border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.2); display: grid; grid-template-columns: 0.85in 1fr; overflow: hidden; font-family: -apple-system, "Helvetica Neue", sans-serif; font-size: 9.5px; }
+.sys .side { background: #f2f2f2; padding: 8px 5px; display: grid; gap: 3px; align-content: start; } .sys .side span { padding: 3px 5px; border-radius: 4px; } .sys .side .on { background: #0a84ff; color: #fff; }
+.sys .main { padding: 10px; display: grid; gap: 6px; align-content: start; } .sys .line { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: #f6f6f6; border-radius: 6px; padding: 6px; } .sys .oa { background: #e5e5e5; border-radius: 5px; padding: 3px 7px; white-space: nowrap; }
+.dmg { width: 2.9in; border-radius: 10px; overflow: hidden; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+.dmg .tb { height: 18px; background: #e8e8e8; } .dmg .bd { background: #161616; color: #f4f4f4; padding: 18px 10px; display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; text-align: center; font-size: 10px; gap: 4px; }
+.dmg .app { width: 46px; height: 46px; border-radius: 10px; margin: 0 auto 5px; background: url(icon.png) center/cover; } .dmg .fold { width: 46px; height: 46px; border-radius: 8px; margin: 0 auto 5px; background: #4589ff; }
+.dmg .arrow { font-size: 22px; color: #78a9ff; }
+table { border-collapse: collapse; width: 100%; font-size: 12.5px; } td, th { text-align: left; padding: 7px 8px; border-bottom: 1px solid #e0e0e0; vertical-align: top; } th { font-weight: 600; background: #f4f4f4; }
+.check { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+.card { background: #f4f4f4; padding: 12px 14px; display: grid; gap: 4px; }
+footer { padding: 0 0.6in; font-size: 10px; color: #6f6f6f; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+
+<section class="page">
+  <header><span class="brand"><b>IBM</b> Warble · Start here</span><span class="internal">IBM internal use only</span></header>
+  <main>
+    <div style="display:flex;gap:18px;align-items:center"><img src="icon.png" width="84" height="84" alt=""><h1>Install IBM Warble<br>in about 10 minutes</h1></div>
+    <p class="lead">IBM Warble turns your voice into text in any app (hold <b>fn</b> and talk) and transcribes your Teams calls, then summarizes and files them for you.</p>
+    <div class="check">
+      <div class="card"><b>You need</b><span>A Mac with an Apple chip (M1 or later) and macOS 26 or later. Check: Apple menu › About This Mac.</span></div>
+      <div class="card"><b>Why there are warnings</b><span>IBM Warble isn't from the App Store, so your Mac asks you to confirm it once. Steps 4 to 6 show exactly what to click.</span></div>
+    </div>
+
+    <div class="step"><div class="txt"><span class="num">STEP 1 OF 7</span><h2>Download it</h2>
+      <p>Download <b>IBM-Warble.dmg</b> from the team Box folder. Then open your <b>Downloads</b> folder and double-click it.</p></div>
+      <div class="shot"><div class="dmg"><div class="tb"></div><div class="bd"><div><div class="app"></div>IBM Warble</div><div class="arrow">→</div><div><div class="fold"></div>Applications</div></div></div></div></div>
+
+    <div class="step"><div class="txt"><span class="num">STEP 2 OF 7</span><h2>Had the older Warble? Remove it first</h2>
+      <p>If <b>Warble</b> (green icon) is in your Applications folder, quit it from its menu bar icon, then drag it to the Bin. Your settings, voices and word list are kept. Most people can skip this step.</p></div>
+      <div class="stuck"><b>Why:</b> two copies of the app on one Mac confuse the permissions in step 7.</div></div>
+  </main>
+  <footer><span>IBM internal use only. Do not share outside IBM.</span><span>1</span></footer>
+</section>
+
+<section class="page">
+  <header><span class="brand"><b>IBM</b> Warble · Start here</span><span class="internal">IBM internal use only</span></header>
+  <main>
+    <div class="step"><div class="txt"><span class="num">STEP 3 OF 7</span><h2>Drag IBM Warble onto Applications</h2>
+      <p>In the window that opened, drag the <b>IBM Warble</b> icon onto the <b>Applications</b> folder. Then eject the IBM Warble disk (the ⏏ next to it in Finder's sidebar).</p>
+      <div class="stuck warn"><b>Important:</b> never open the app from Downloads or from that window. Always use the copy in Applications.</div></div>
+      <div class="shot"><div class="dmg"><div class="tb"></div><div class="bd"><div><div class="app ring"></div>IBM Warble</div><div class="arrow">→</div><div><div class="fold"></div>Applications</div></div></div></div></div>
+
+    <div class="step"><div class="txt"><span class="num">STEP 4 OF 7</span><h2>Open it. Your Mac will warn you. Click Done.</h2>
+      <p>Open <b>Applications</b> and double-click <b>IBM Warble</b>. macOS says it couldn't check the app. That's expected. <b>Click Done. Never click Move to Bin.</b></p>
+      <div class="stuck"><b>Stuck?</b> Moved it to the Bin by mistake? Open the Bin and drag it back into Applications.</div></div>
+      <div class="shot"><div class="dlg"><div class="ic"></div><b>"IBM Warble" Not Opened</b><span>Apple could not verify "IBM Warble" is free of malware…</span><div class="btns"><span class="def ring">Done</span><span class="no">Move to Bin</span></div></div></div></div>
+
+    <div class="step"><div class="txt"><span class="num">STEP 5 OF 7</span><h2>Click Open Anyway in Privacy &amp; Security</h2>
+      <p>Apple menu › <b>System Settings</b> › <b>Privacy &amp; Security</b> (left side, near the bottom). Scroll down to <b>Security</b>. Next to "IBM Warble was blocked", click <b>Open Anyway</b>. Type your Mac password and click OK.</p>
+      <div class="stuck"><b>No Open Anyway button?</b> It only shows for about an hour after step 4. Do step 4 again, then come straight back. Still missing? Your Mac may be locked down by IT: ask them to allow IBM Warble.</div></div>
+      <div class="shot"><div class="sys"><div class="side"><span>Wi-Fi</span><span>General</span><span>Notifications</span><span class="on">Privacy &amp; Security</span><span>Desktop</span></div><div class="main"><b>Security</b><div class="line"><span>"IBM Warble" was blocked to protect your Mac.</span><span class="oa ring">Open Anyway</span></div></div></div></div></div>
+  </main>
+  <footer><span>IBM internal use only. Do not share outside IBM.</span><span>2</span></footer>
+</section>
+
+<section class="page">
+  <header><span class="brand"><b>IBM</b> Warble · Start here</span><span class="internal">IBM internal use only</span></header>
+  <main>
+    <div class="step"><div class="txt"><span class="num">STEP 6 OF 7</span><h2>Click Open one last time</h2>
+      <p>A final warning appears. Click <b>Open</b>. You won't see it again: from now on IBM Warble opens like any other app, and its blue wave sits in your menu bar.</p></div>
+      <div class="shot"><div class="dlg"><div class="ic"></div><b>Open "IBM Warble"?</b><span>Only open it if you trust where it came from.</span><div class="btns"><span class="def ring">Open</span><span>Cancel</span></div></div></div></div>
+
+    <div class="step" style="grid-template-columns:1fr"><div class="txt"><span class="num">STEP 7 OF 7</span><h2>Turn on its permissions</h2>
+      <p>IBM Warble opens its <b>Permissions</b> page. Click each button; your Mac opens the right switch. Turn it on and come back. Green ticks appear by themselves.</p>
+      <table><tr><th>Permission</th><th>Why IBM Warble needs it</th></tr>
+        <tr><td>Microphone</td><td>Your side of calls, and dictation</td></tr>
+        <tr><td>Screen &amp; System Audio Recording</td><td>Hearing the other people on Teams calls</td></tr>
+        <tr><td>Speech Recognition</td><td>Turning speech into text on your Mac</td></tr>
+        <tr><td>Accessibility</td><td>Typing your words where your cursor is</td></tr>
+        <tr><td>Input Monitoring</td><td>Knowing when you hold the fn key</td></tr></table>
+      <div class="stuck"><b>Stuck?</b> If a switch is already on but there's no tick, turn it off and on again, then quit and reopen IBM Warble.</div></div></div>
+
+    <div class="card" style="gap:8px"><h2>Try it</h2><p>Click into any text box (an email, Slack, a note), hold <b>fn</b>, say a sentence and let go. Your words appear, tidied up. When a Teams call starts, IBM Warble offers to transcribe it.</p></div>
+    <p style="font-size:12px;color:#525252">Questions or problems: contact the person who shared the Box folder with you.</p>
+  </main>
+  <footer><span>IBM internal use only. Do not share outside IBM.</span><span>3</span></footer>
+</section>
+
+</body>
+</html>

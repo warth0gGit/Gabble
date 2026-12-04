@@ -174,7 +174,7 @@ private struct PeopleBrowser: View {
             Label(title, systemImage: icon).lineLimit(1)
             Spacer()
             Text("\(count)")
-                .font(.caption.monospacedDigit())
+                .font(.plexCaption.monospacedDigit())
                 .foregroundStyle(warn && count > 0 ? CallPanelColor.amber : WarbleColor.idle)
         }
     }
@@ -183,7 +183,7 @@ private struct PeopleBrowser: View {
         VStack(alignment: .leading, spacing: 10) {
             SearchField(text: $query, prompt: "Search people")
             HStack(spacing: 8) {
-                Text("Group by").font(.callout).foregroundStyle(WarbleColor.idle)
+                Text("Group by").font(.plexCallout).foregroundStyle(WarbleColor.idle)
                 Picker("Group by", selection: $grouping) {
                     ForEach(Grouping.allCases) { Text($0.rawValue).tag($0) }
                 }
@@ -251,7 +251,7 @@ private struct PeopleBrowser: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 2, pinnedViews: [.sectionHeaders]) {
                 Text("When Warble hears someone it doesn't know on a call, it asks \"Who's this?\". Their voice is remembered here, on this Mac only, so next time their lines are labeled automatically.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(WarbleColor.idle)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)
@@ -286,7 +286,7 @@ private struct PeopleBrowser: View {
                         }
                     } header: {
                         Text("\(group.title.uppercased()) · \(group.people.count)")
-                            .font(.caption.weight(.semibold))
+                            .font(.plexCaption.weight(.semibold))
                             .tracking(0.6)
                             .foregroundStyle(WarbleColor.idle)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -339,19 +339,19 @@ private struct PersonRow: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text(PeopleView.initials(voice.name, among: all.map(\.name)))
-                    .font(.caption.weight(.semibold))
+                    .font(.plexCaption.weight(.semibold))
                     .frame(width: 32, height: 32)
                     .background(Circle().fill(WarbleColor.surface))
                     .overlay(Circle().strokeBorder(WarbleColor.line, lineWidth: 1))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(voice.name).font(.headline)
+                    Text(voice.name).font(.plexHeadline)
                     HStack(spacing: 4) {
                         Text(summary)
                         if let duplicate {
                             Text("· maybe the same person as \(duplicate.name)").foregroundStyle(CallPanelColor.amber)
                         }
                     }
-                    .font(.caption)
+                    .font(.plexCaption)
                     .foregroundStyle(WarbleColor.idle)
                     .lineLimit(1)
                 }
@@ -369,7 +369,7 @@ private struct PersonRow: View {
                                 .frame(width: 5, height: 9)
                         }
                     }
-                    Text(strength.label).font(.caption2).foregroundStyle(WarbleColor.idle)
+                    Text(strength.label).font(.plexCaption2).foregroundStyle(WarbleColor.idle)
                 }
                 Menu {
                     Button("Rename…", action: onRename)
@@ -418,7 +418,7 @@ private struct PersonRow: View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
             Text("RECENT CALLS")
-                .font(.caption2.weight(.semibold))
+                .font(.plexCaption2.weight(.semibold))
                 .tracking(0.6)
                 .foregroundStyle(WarbleColor.idle)
             if stats.calls.isEmpty {
@@ -450,7 +450,7 @@ private struct PersonRow: View {
             .controlSize(.small)
             .padding(.top, 2)
         }
-        .font(.callout)
+        .font(.plexCallout)
         .padding(.leading, 44)
     }
 

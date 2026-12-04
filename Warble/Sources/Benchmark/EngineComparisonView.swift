@@ -12,13 +12,13 @@ struct EngineComparisonView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Compare speech engines").font(.title2.bold())
+            Text("Compare speech engines").font(.plexTitle2.bold())
             Text("Read the passage below out loud at your normal pace. Warble then gives the same recording to Apple's engine and to Parakeet, and scores each one. Nothing leaves this Mac.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(benchmark.passage)
-                .font(.title3)
+                .font(.plexTitle3)
                 .lineSpacing(4)
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -26,7 +26,7 @@ struct EngineComparisonView: View {
                 .textSelection(.enabled)
             if !benchmark.terms.isEmpty {
                 Text("The last sentence uses words from your Word List, to test jargon.")
-                    .font(.caption)
+                    .font(.plexCaption)
                     .foregroundStyle(.secondary)
             }
 
@@ -94,7 +94,7 @@ struct EngineComparisonView: View {
         Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
             GridRow {
                 Text("")
-                ForEach(benchmark.results) { Text($0.name).font(.headline) }
+                ForEach(benchmark.results) { Text($0.name).font(.plexHeadline) }
             }
             Divider()
             row("Words right") { String(format: "%.1f%%", $0.accuracy * 100) }
@@ -110,7 +110,7 @@ struct EngineComparisonView: View {
                 GridRow {
                     Text("\(result.name) heard").foregroundStyle(.secondary)
                     Text(result.transcript.isEmpty ? "(nothing)" : result.transcript)
-                        .font(.caption)
+                        .font(.plexCaption)
                         .textSelection(.enabled)
                         .gridCellColumns(max(1, benchmark.results.count))
                         .fixedSize(horizontal: false, vertical: true)

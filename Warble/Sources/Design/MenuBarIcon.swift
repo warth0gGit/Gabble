@@ -7,7 +7,7 @@ import AppKit
 /// - Active (dictating or transcribing a call): the W turns green and moves as a wave.
 enum MenuBarIcon {
     static let size = NSSize(width: 20, height: 18)
-    private static let green = NSColor(red: 0x2E / 255, green: 0xE5 / 255, blue: 0x9D / 255, alpha: 1)
+    private static let green = NSColor(red: 0x45 / 255, green: 0x89 / 255, blue: 0xFF / 255, alpha: 1)  // IBM Blue 50
 
     static func image(time: Double, listening: Bool, enabled: Bool, level: Double) -> NSImage {
         let image = NSImage(size: size, flipped: true) { bounds in

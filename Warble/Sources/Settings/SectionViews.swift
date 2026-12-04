@@ -16,7 +16,7 @@ struct GeneralView: View {
                     }
                 }
                 Text("Hold the \(appState.dictationKey.displayName) to dictate into any app, or tap it once to talk hands-free. You can also switch it on and off from the menu bar icon's right-click menu.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
             }
             Section {
@@ -28,7 +28,7 @@ struct GeneralView: View {
                 Text(appState.menuBarClick == .transcribe
                      ? "Click the wave in the menu bar to start transcribing, and click again to stop and save. If a call app is in use, Warble transcribes that call; otherwise it records your microphone and whatever your Mac plays, for a meeting in the room or a call in an app Warble doesn't watch."
                      : "Click the wave in the menu bar to start dictating, and click again to type what you said. To transcribe, right-click it and choose Start transcribing.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
             }
             Section {
@@ -47,7 +47,7 @@ struct GeneralView: View {
             Section("About") {
                 LabeledContent("Version", value: Bundle.main.versionString)
                 Text("Everything Warble hears stays on this Mac.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
             }
         }
@@ -77,37 +77,37 @@ struct DictationView: View {
                     Label("**Hold** the key, speak, then let go. Your words appear wherever your cursor is.", systemImage: "hand.point.down")
                     Label("**Tap** the key once to keep listening hands-free. Tap again to finish.", systemImage: "hand.tap")
                 }
-                .font(.callout)
+                .font(.plexCallout)
                 MicrophonePicker(selection: $appState.microphone)
                 Toggle("Show words as I speak", isOn: $appState.liveTyping)
                 Text(appState.liveTyping
                      ? "In Mac apps like Notes and Mail, words appear in the text box while you talk, then get tidied up when you finish. In the Claude app, Slack, Teams and browsers, the tidied text is typed when you finish, because those apps can't swap words reliably."
                      : "Your words appear all at once, already tidied, when you finish.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 Toggle("Send straight away (press Return for me)", isOn: $appState.sendAfterDictating)
                 Text("When you finish, Warble presses Return after putting your words in, so a chat message sends without you checking it. In an email or document that adds a new line instead, so switch it off there if it gets in the way.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 Toggle("Show the listening ball by my cursor", isOn: $appState.inFieldIndicator)
                 Text("While you talk, a small ball with the green Warble wave sits just after your cursor, and an arc circles it while Warble tidies your words. Some apps don't say where their text box is; there, and with this off, the ball shows at the bottom of the screen instead.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 if appState.dictationKey == .fn, let action = FnKeySetting.current, action != .doNothing {
                     Label("Your Mac also uses the Fn key to \(action.description). That can pop up over your text and swallow what Warble types. In System Settings → Keyboard, set \"Press 🌐 key to\" to \"Do Nothing\".",
                           systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(.orange)
                 } else if appState.dictationKey == .fn, FnKeySetting.current == nil {
                     Text("Tip: if pressing Fn opens the emoji picker or Apple's own dictation, go to System Settings → Keyboard and set \"Press 🌐 key to\" to \"Do Nothing\".")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(.secondary)
                 }
             }
 
             Section("Try it here") {
                 TextEditor(text: $tryText)
-                    .font(.body)
+                    .font(.plexBody)
                     .frame(minHeight: 90)
                     .overlay(alignment: .topLeading) {
                         if tryText.isEmpty {
@@ -137,7 +137,7 @@ struct DictationView: View {
                     Button("Clear") { tryText = "" }
                     Spacer()
                     if let error = dictation.lastError {
-                        Text(error).font(.caption).foregroundStyle(.orange)
+                        Text(error).font(.plexCaption).foregroundStyle(.orange)
                     }
                 }
             }
@@ -149,7 +149,7 @@ struct DictationView: View {
                     }
                 }
                 Text(appState.recognitionModel.summary)
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 if appState.recognitionModel == .parakeet {
                     ParakeetStatusRow()
@@ -160,10 +160,10 @@ struct DictationView: View {
                     }
                 }
                 Text("The English you speak, even if your Mac is set to a different one. Apple's engine (also used for live call transcripts) listens for this accent. Parakeet understands both without a setting.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 Text("Both engines run entirely on this Mac and use your Word List to hear your jargon correctly.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 Button("Compare engines on my voice…") { comparingEngines = true }
             }
@@ -177,37 +177,37 @@ struct DictationView: View {
             Section("Cleanup") {
                 Toggle("Tidy up what I say", isOn: $appState.cleanupEnabled)
                 Text("Removes filler words, applies your corrections (\"Tuesday, no, Wednesday\"), fixes punctuation, makes lists, uses your Word List and matches the app you're writing in.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 if let reason = SmartCleanup.unavailableReason {
                     Label(reason, systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(.orange)
                 } else {
                     Label("Using Apple Intelligence on this Mac.", systemImage: "checkmark.seal.fill")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(.green)
                 }
                 if appState.cleanupEnabled, let outcome = dictation.lastCleanup {
                     switch outcome {
                     case .smart, .quick:
                         Label(outcome.summary, systemImage: "sparkles")
-                            .font(.callout)
+                            .font(.plexCallout)
                             .foregroundStyle(.secondary)
                     case .skipped:
                         Label(outcome.summary, systemImage: "exclamationmark.circle")
-                            .font(.callout)
+                            .font(.plexCallout)
                             .foregroundStyle(.orange)
                     }
                 }
                 if let timing = dictation.lastTiming {
                     Label(timing.summary, systemImage: "stopwatch")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(.secondary)
                 }
                 if let note = dictation.lastNote {
                     Label(note, systemImage: "info.circle")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -245,7 +245,7 @@ struct LexiconView: View {
         Form {
             Section {
                 Text("Warble learns your acronyms and jargon automatically: when you correct a word it typed, and from words that keep appearing in your calls. You can also add them yourself below.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
             }
 
@@ -253,7 +253,7 @@ struct LexiconView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Word or acronym")
-                            .font(.subheadline.weight(.medium))
+                            .font(.plexSubheadline.weight(.medium))
                         TextField("Word or acronym", text: $newTerm, prompt: Text("e.g. SaaS"))
                             .labelsHidden()
                             .textFieldStyle(.roundedBorder)
@@ -262,19 +262,19 @@ struct LexiconView: View {
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Warble mishears it as (optional)")
-                            .font(.subheadline.weight(.medium))
+                            .font(.plexSubheadline.weight(.medium))
                         TextField("Misheard as", text: $newSoundsLike, prompt: Text("e.g. clawed, clod"))
                             .labelsHidden()
                             .textFieldStyle(.roundedBorder)
                             .multilineTextAlignment(.leading)
                             .onSubmit(addWord)
                         Text("Separate several with commas. Warble will always write the word instead of these. To add one to a word you already have, type the word again here.")
-                            .font(.caption)
+                            .font(.plexCaption)
                             .foregroundStyle(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 4) {
                         Text("What it means (optional)")
-                            .font(.subheadline.weight(.medium))
+                            .font(.plexSubheadline.weight(.medium))
                         TextField("What it means", text: $newMeaning, prompt: Text("e.g. Software as a Service"))
                             .labelsHidden()
                             .textFieldStyle(.roundedBorder)
@@ -318,7 +318,7 @@ struct LexiconView: View {
                         }
                         if !entry.soundsLike.isEmpty {
                             Text("heard as: " + entry.soundsLike.joined(separator: ", "))
-                                .font(.caption)
+                                .font(.plexCaption)
                                 .foregroundStyle(.tertiary)
                         }
                         Spacer()
@@ -336,12 +336,12 @@ struct LexiconView: View {
         .navigationTitle("Word List")
         .sheet(isPresented: $showingImport) {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Paste your terms").font(.headline)
+                Text("Paste your terms").font(.plexHeadline)
                 Text("One per line. Add a meaning after a dash, e.g. \"KPI - key performance indicator\".")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 TextEditor(text: $importText)
-                    .font(.body.monospaced())
+                    .font(.plexBody.monospaced())
                     .frame(minHeight: 200)
                 HStack {
                     Spacer()
@@ -370,7 +370,7 @@ struct CallsView: View {
             Section {
                 Toggle("Ask \"Transcribe this call?\" when a call starts", isOn: $appState.promptForCalls)
                 Text("When one of the apps below starts using your microphone, Warble asks whether to transcribe. It records your voice and the other people's audio separately, transcribes both on this Mac, and saves the transcript to your Calls folder when the call ends.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 Button("See your calls in Transcripts", action: onShowTranscripts)
             }
@@ -384,7 +384,7 @@ struct CallsView: View {
                     ))
                 }
                 Text("Google Meet is detected when your web browser uses the microphone. For FaceTime, Warble records everything your Mac plays during the call, because FaceTime's sound comes from macOS itself.")
-                    .font(.caption)
+                    .font(.plexCaption)
                     .foregroundStyle(.secondary)
             }
             if calls.isRecording {
@@ -428,23 +428,23 @@ struct FilingView: View {
                     }
                 }
                 Text("Calls go in the Calls folder inside it, sorted into subfolders such as Calls/1-1s/Sarah Jones.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
             }
             Section("How Warble files calls") {
                 Text(CalendarLookup.isEnabled
                      ? "When a call ends, Warble looks at which meeting it was, who was on it and when it happens. If it has filed a call like it before, it puts it in the same folder and tells you; otherwise it asks once and remembers your answer."
                      : "When a call ends, Warble looks at who was on it and when it happens. If it has filed a call like it before, it puts it in the same folder and tells you; otherwise it asks once and remembers your answer.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
                 if CalendarLookup.isEnabled {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Calendar").font(.headline)
+                        Text("Calendar").font(.plexHeadline)
                         Text(permissions.status(.calendar) == .granted
                              ? "Warble can see your meetings' names, invitees and whether they repeat."
                              : "Optional, but it makes filing much smarter. Works with any calendar in the Calendar app, including Outlook.")
-                            .font(.caption)
+                            .font(.plexCaption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -477,7 +477,7 @@ struct PermissionsView: View {
         Form {
             Section {
                 Text("Warble needs a few permissions from macOS. Click each button, then switch Warble on in the window that opens. Come back here when you're done.")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.secondary)
             }
             ForEach(PermissionsManager.Kind.shown) { kind in
@@ -485,13 +485,13 @@ struct PermissionsView: View {
                     HStack(alignment: .top, spacing: 12) {
                         statusIcon(permissions.status(kind))
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(kind.title).font(.headline)
+                            Text(kind.title).font(.plexHeadline)
                             Text(kind.explanation)
-                                .font(.callout)
+                                .font(.plexCallout)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             Text(permissions.status(kind).label)
-                                .font(.caption)
+                                .font(.plexCaption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -532,13 +532,13 @@ struct PermissionsView: View {
     private func statusIcon(_ status: PermissionsManager.Status) -> some View {
         switch status {
         case .granted:
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.title2)
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.plexTitle2)
         case .denied:
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.red).font(.title2)
+            Image(systemName: "xmark.circle.fill").foregroundStyle(.red).font(.plexTitle2)
         case .notAsked:
-            Image(systemName: "circle.dashed").foregroundStyle(.secondary).font(.title2)
+            Image(systemName: "circle.dashed").foregroundStyle(.secondary).font(.plexTitle2)
         case .needsRelaunch:
-            Image(systemName: "arrow.clockwise.circle.fill").foregroundStyle(.orange).font(.title2)
+            Image(systemName: "arrow.clockwise.circle.fill").foregroundStyle(.orange).font(.plexTitle2)
         }
     }
 }
@@ -561,17 +561,17 @@ struct ParakeetStatusRow: View {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
                 Text("Downloading Parakeet from Hugging Face (first time only)…")
-                    .font(.callout)
+                    .font(.plexCallout)
             }
         case .ready:
             Label("Parakeet is ready.", systemImage: "checkmark.circle.fill")
-                .font(.callout)
+                .font(.plexCallout)
                 .foregroundStyle(.green)
         case .failed(let message):
             HStack {
                 Label("Parakeet couldn't download: \(message). Apple's engine is used until it does.",
                       systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .foregroundStyle(.orange)
                 Spacer()
                 Button("Try again") { status.warmUp() }
@@ -617,7 +617,7 @@ struct FilingRulesSection: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(rule.folder)
                         Text(Self.describe(rule))
-                            .font(.caption)
+                            .font(.plexCaption)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -651,17 +651,17 @@ struct ObsidianSection: View {
     var body: some View {
         Section("Obsidian") {
             Text("Obsidian is a free notes app that reads plain Markdown files, which is what Warble writes. Each transcript lists who was on the call as links like [[Sarah Jones]], so in Obsidian you can open a person and see every call with them.")
-                .font(.callout)
+                .font(.plexCallout)
                 .foregroundStyle(.secondary)
             if obsidianInstalled {
                 Text("To set it up: click **Open Obsidian**, choose **Open folder as vault**, and pick your master folder: \(folderPath)")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .textSelection(.enabled)
                 Button("Open Obsidian") { openObsidian() }
                     .buttonStyle(.borderedProminent)
             } else {
                 Text("Obsidian isn't installed yet. Download it, open it, choose **Open folder as vault**, and pick your master folder: \(folderPath)")
-                    .font(.callout)
+                    .font(.plexCallout)
                     .textSelection(.enabled)
                 Link("Download Obsidian", destination: URL(string: "https://obsidian.md/download")!)
             }
@@ -691,7 +691,7 @@ struct MicrophonePicker: View {
         }
         .onAppear { devices = InputDevices.all() }
         Text("AirPods hear you best, but each dictation switches them into call mode for a moment, so music sounds like a phone call until you stop. The Mac's built-in microphone starts instantly and leaves your AirPods alone.")
-            .font(.callout)
+            .font(.plexCallout)
             .foregroundStyle(.secondary)
     }
 }
@@ -713,19 +713,19 @@ struct SummaryEngineSection: View {
             }
             if engine == ClaudeSummariser.Engine.claude.rawValue {
                 if checking {
-                    Text("Looking for Claude Code…").font(.callout).foregroundStyle(.secondary)
+                    Text("Looking for Claude Code…").font(.plexCallout).foregroundStyle(.secondary)
                 } else if claudePath != nil {
                     Label("Claude Code is installed. Warble uses your Claude account; the transcript is sent to Anthropic.",
                           systemImage: "checkmark.circle.fill")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(.secondary)
                 } else {
                     Label("Claude Code isn't installed, so Apple Intelligence will be used for now.",
                           systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(.orange)
                     Text("To install it, open Terminal and paste: curl -fsSL https://claude.ai/install.sh | bash. Then type claude and sign in.")
-                        .font(.caption)
+                        .font(.plexCaption)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                     Button("Check again", action: check)
@@ -748,11 +748,11 @@ struct SummaryEngineSection: View {
                     }
                 }
                 Text(waitingDetail)
-                    .font(.caption)
+                    .font(.plexCaption)
                     .foregroundStyle(.secondary)
             }
             Text("Claude reads the whole call, catches every action, and fixes misheard words in the transcript. If Claude can't answer, Apple Intelligence writes the summary instead.")
-                .font(.caption)
+                .font(.plexCaption)
                 .foregroundStyle(.secondary)
         }
         .onAppear(perform: check)

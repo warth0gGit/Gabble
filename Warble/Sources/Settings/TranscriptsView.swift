@@ -97,7 +97,7 @@ private struct TranscriptsBrowser: View {
             Label(title, systemImage: icon).lineLimit(1)
             Spacer()
             Text("\(count)")
-                .font(.caption.monospacedDigit())
+                .font(.plexCaption.monospacedDigit())
                 .foregroundStyle(warn && count > 0 ? CallPanelColor.amber : WarbleColor.idle)
         }
     }
@@ -196,7 +196,7 @@ private struct TranscriptsBrowser: View {
                         }
                     } header: {
                         Text(group.day.uppercased())
-                            .font(.caption.weight(.semibold))
+                            .font(.plexCaption.weight(.semibold))
                             .tracking(0.6)
                             .foregroundStyle(WarbleColor.idle)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -271,21 +271,21 @@ private struct CallRow: View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(Self.when(entry.started))
-                    .font(.callout.monospacedDigit())
+                    .font(.plexCallout.monospacedDigit())
                 Text(Self.length(entry))
-                    .font(.caption.monospacedDigit())
+                    .font(.plexCaption.monospacedDigit())
                     .foregroundStyle(WarbleColor.idle)
             }
             .frame(width: 78, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 5) {
-                Text(entry.name).font(.headline).lineLimit(1)
+                Text(entry.name).font(.plexHeadline).lineLimit(1)
                 HStack(spacing: 8) {
                     FolderPill(folder: entry.folder)
                     if !entry.people.isEmpty || entry.unnamedVoices > 0 {
                         Faces(names: entry.people, unnamed: entry.unnamedVoices)
                         Text(Self.names(entry.people))
-                            .font(.caption)
+                            .font(.plexCaption)
                             .lineLimit(1)
                     }
                     if let toCheck {
@@ -299,12 +299,12 @@ private struct CallRow: View {
                 }
                 if let said {
                     Text("“\(said)”")
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(WarbleColor.glow)
                         .lineLimit(2)
                 } else if !entry.headline.isEmpty && !expanded {
                     Text(entry.headline)
-                        .font(.callout)
+                        .font(.plexCallout)
                         .foregroundStyle(WarbleColor.idle)
                         .lineLimit(1)
                 }
@@ -375,13 +375,13 @@ private struct CallRow: View {
             .controlSize(.small)
             .padding(.top, 2)
         }
-        .font(.callout)
+        .font(.plexCallout)
         .padding(.top, 4)
     }
 
     private func heading(_ text: String) -> some View {
         Text(text.uppercased())
-            .font(.caption2.weight(.semibold))
+            .font(.plexCaption2.weight(.semibold))
             .tracking(0.6)
             .foregroundStyle(WarbleColor.idle)
     }
@@ -417,7 +417,7 @@ struct FolderPill: View {
         let unfiled = folder.isEmpty
         Label(unfiled ? CallLibraryLogic.unfiledFolder : folder, systemImage: "folder")
             .labelStyle(PillLabelStyle())
-            .font(.caption)
+            .font(.plexCaption)
             .lineLimit(1)
             .foregroundStyle(unfiled ? WarbleColor.idle : WarbleColor.glow)
             .padding(.horizontal, 7)
@@ -468,7 +468,7 @@ struct Badge: View {
 
     var body: some View {
         Text(text)
-            .font(.caption)
+            .font(.plexCaption)
             .lineLimit(1)
             .foregroundStyle(color)
             .padding(.horizontal, 6)
