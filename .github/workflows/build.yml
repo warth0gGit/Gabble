@@ -130,14 +130,14 @@ jobs:
           rm -rf "$STAGE" && mkdir -p "$STAGE"
           ditto build/Build/Products/Release/Warble.app "$STAGE/IBM Warble.app"
           cp "packaging/ibm/Start Here.pdf" "$STAGE/Start Here.pdf"
-          DMG="IBM-Warble-${BUILD_NUMBER}.dmg"
+          DMG="Install-IBM-Warble-${BUILD_NUMBER}.dmg"
           echo "DMG_NAME=$DMG" >> "$GITHUB_ENV"
           tiffutil -cathidpicheck packaging/ibm/dmg-background.png "packaging/ibm/dmg-background@2x.png" -out "$RUNNER_TEMP/background.tiff" || cp packaging/ibm/dmg-background.png "$RUNNER_TEMP/background.tiff"
           brew install create-dmg || true
           # The styled window needs Finder scripting, which CI machines sometimes refuse:
           # fall back to a plain image with the same files and an Applications shortcut.
           if command -v create-dmg >/dev/null && create-dmg \
-               --volname "IBM Warble" \
+               --volname "Install IBM Warble" \
                --background "$RUNNER_TEMP/background.tiff" \
                --window-pos 200 120 --window-size 660 420 \
                --icon-size 96 --text-size 13 \
@@ -152,7 +152,7 @@ jobs:
             echo "::warning::Styled disk image failed; making a plain one"
             rm -f "$DMG" rw.*.dmg
             ln -s /Applications "$STAGE/Applications"
-            hdiutil create -volname "IBM Warble" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+            hdiutil create -volname "Install IBM Warble" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
             echo "DMG_STYLE=plain" >> "$GITHUB_ENV"
           fi
           hdiutil verify "$DMG"

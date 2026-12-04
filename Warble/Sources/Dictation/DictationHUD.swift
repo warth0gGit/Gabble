@@ -26,6 +26,7 @@ final class DictationHUD {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         let host = NSHostingView(rootView: DictationHUDView().environmentObject(controller))
         host.frame = panel.contentLayoutRect
+        panel.appearance = NSAppearance(named: .darkAqua)  // floating panels always stay dark
         panel.contentView = host
     }
 

@@ -1,24 +1,67 @@
 import SwiftUI
+import AppKit
 
-/// IBM Warble's colours: IBM Carbon's Gray 100 theme with one IBM Blue accent,
-/// which only appears when the app is doing something or there is something
-/// to act on. (The names are kept from Warble's original green look, so
-/// `green` is now the blue accent.)
+/// IBM Warble's colours: IBM Carbon's Gray 100 theme in dark mode and its White
+/// theme in light mode, with one IBM Blue accent that only appears when the app is
+/// doing something or there is something to act on. (The names are kept from
+/// Warble's original green look, so `green` is now the blue accent.)
 enum WarbleColor {
-    /// Carbon Gray 100 (#161616): window and pop-up backgrounds.
-    static let background = Color(red: 0x16 / 255, green: 0x16 / 255, blue: 0x16 / 255)
-    /// Carbon Gray 90 (#262626): cards and grouped settings.
-    static let surface = Color(red: 0x26 / 255, green: 0x26 / 255, blue: 0x26 / 255)
-    /// Carbon Gray 80 (#393939): hairline borders between surfaces.
-    static let line = Color(red: 0x39 / 255, green: 0x39 / 255, blue: 0x39 / 255)
-    /// The one accent colour: IBM Blue 50 (#4589FF), readable on Gray 100.
-    static let green = Color(red: 0x45 / 255, green: 0x89 / 255, blue: 0xFF / 255)
-    /// The bright centre of the waveform: IBM Blue 20 (#D0E2FF).
-    static let glow = Color(red: 0xD0 / 255, green: 0xE2 / 255, blue: 0xFF / 255)
-    /// Off states and hints: Carbon Gray 50 (#8D8D8D).
-    static let idle = Color(red: 0x8D / 255, green: 0x8D / 255, blue: 0x8D / 255)
-    /// Carbon Red 60 (#DA1E28): the "IBM internal use only" label.
-    static let internalRed = Color(red: 0xDA / 255, green: 0x1E / 255, blue: 0x28 / 255)
+    /// Window and pop-up backgrounds: Gray 100 (#161616) / White.
+    static let background = adaptive(dark: 0x161616, light: 0xFFFFFF)
+    /// Cards and grouped settings: Gray 90 (#262626) / Gray 10 (#F4F4F4).
+    static let surface = adaptive(dark: 0x262626, light: 0xF4F4F4)
+    /// Hairline borders between surfaces: Gray 80 (#393939) / Gray 20 (#E0E0E0).
+    static let line = adaptive(dark: 0x393939, light: 0xE0E0E0)
+    /// The one accent colour: Blue 50 (#4589FF) on dark, Blue 60 (#0F62FE) on light.
+    static let green = adaptive(dark: 0x4589FF, light: 0x0F62FE)
+    /// The bright centre of the waveform: Blue 20 (#D0E2FF) on dark, Blue 70 (#0043CE) on light.
+    static let glow = adaptive(dark: 0xD0E2FF, light: 0x0043CE)
+    /// Off states and hints: Gray 50 (#8D8D8D) / Gray 60 (#6F6F6F).
+    static let idle = adaptive(dark: 0x8D8D8D, light: 0x6F6F6F)
+    /// Main text: Gray 10 (#F4F4F4) / Gray 100 (#161616).
+    static let text = adaptive(dark: 0xF4F4F4, light: 0x161616)
+    /// Carbon Red 60 (#DA1E28): the "IBM internal use only" label, in both modes.
+    static let internalRed = adaptive(dark: 0xDA1E28, light: 0xDA1E28)
+
+    /// A colour that follows the window's light or dark appearance.
+    private static func adaptive(dark: UInt32, light: UInt32) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let hex = isDark ? dark : light
+            return NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+                           green: CGFloat((hex >> 8) & 0xFF) / 255,
+                           blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        })
+    }
+}
+
+/// Light, dark, or whatever the Mac is set to. Saved between launches.
+enum AppearanceChoice: String, CaseIterable, Identifiable {
+    case system, light, dark
+    static let defaultsKey = "appearance"
+    var id: String { rawValue }
+    var displayName: String {
+        switch self {
+        case .system: "Match my Mac"
+        case .light: "Light"
+        case .dark: "Dark"
+        }
+    }
+
+    static var saved: AppearanceChoice {
+        AppearanceChoice(rawValue: UserDefaults.standard.string(forKey: defaultsKey) ?? "") ?? .system
+    }
+
+    /// Applies the choice to every IBM Warble window. Floating panels (the
+    /// dictation capsule, the call panel) set their own dark look and ignore this.
+    @MainActor
+    func apply() {
+        switch self {
+        case .system: NSApp.appearance = nil
+        case .light: NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
+    }
 }
 
 /// IBM Plex Sans, bundled with the app (SIL Open Font License, see
@@ -43,10 +86,9 @@ extension Font {
 }
 
 extension View {
-    /// Applies IBM Warble's dark Carbon look, IBM Plex and the blue accent to a window or panel.
+    /// Applies IBM Warble's Carbon look (light or dark), IBM Plex and the blue accent to a window or panel.
     func warbleTheme() -> some View {
         self
-            .preferredColorScheme(.dark)
             .tint(WarbleColor.green)
             .font(.plexBody)
     }

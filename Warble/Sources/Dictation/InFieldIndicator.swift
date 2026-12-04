@@ -28,6 +28,7 @@ final class InFieldIndicator {
         panel.ignoresMouseEvents = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.appearance = NSAppearance(named: .darkAqua)  // floating panels always stay dark
         panel.contentView = NSHostingView(rootView: InFieldIndicatorView().environmentObject(controller))
     }
 

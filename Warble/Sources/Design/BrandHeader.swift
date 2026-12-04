@@ -18,7 +18,7 @@ struct BrandHeader: View {
                 Text("Warble")
                     .font(.plex(22).weight(.regular))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(WarbleColor.text)
             .accessibilityElement(children: .combine)
             Spacer()
             statusPill
@@ -49,18 +49,28 @@ struct BrandHeader: View {
         .accessibilityLabel("IBM internal use only")
     }
 
+    /// Click to start listening hands-free, click again to stop and type what you said,
+    /// just like tapping the dictation key.
     private var statusPill: some View {
         let listening = dictation.phase == .listening
-        return HStack(spacing: 8) {
-            WaveformRibbon(level: dictation.level, isActive: listening, strands: 4)
-                .frame(width: 30, height: 16)
-            Text(listening ? "Listening" : "Ready")
-                .font(.plexCallout.weight(.medium))
-                .foregroundStyle(listening ? WarbleColor.green : WarbleColor.idle)
+        return Button {
+            dictation.toggleHandsFree()
+        } label: {
+            HStack(spacing: 8) {
+                WaveformRibbon(level: dictation.level, isActive: listening, strands: 4)
+                    .frame(width: 30, height: 16)
+                Text(listening ? "Listening · click to stop" : "Ready · click to talk")
+                    .font(.plexCallout.weight(.medium))
+                    .foregroundStyle(listening ? WarbleColor.green : WarbleColor.idle)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(WarbleColor.surface, in: Capsule())
+            .overlay(Capsule().strokeBorder(listening ? WarbleColor.green.opacity(0.4) : WarbleColor.line, lineWidth: 1))
+            .contentShape(Capsule())
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 5)
-        .background(WarbleColor.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(listening ? WarbleColor.green.opacity(0.4) : WarbleColor.line, lineWidth: 1))
+        .buttonStyle(.plain)
+        .help(listening ? "Click to stop listening and type what you said" : "Click to start listening. Click again when you're done.")
+        .accessibilityLabel(listening ? "Stop listening" : "Start listening")
     }
 }

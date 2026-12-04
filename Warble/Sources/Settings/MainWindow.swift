@@ -57,7 +57,11 @@ struct MainWindow: View {
             BrandHeader()
             splitView
         }
-        .onAppear { permissions.refresh() }
+        .onAppear {
+            AppearanceChoice.saved.apply()
+            permissions.refresh()
+            InstallLocationCheck.warnIfNeeded()
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             permissions.refresh()
         }

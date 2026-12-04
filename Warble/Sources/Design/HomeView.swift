@@ -16,6 +16,18 @@ struct HomeView: View {
                     permissionsCard
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 14)], spacing: 14) {
+                    card(
+                        icon: "checklist",
+                        title: "Never drop a follow-up",
+                        text: "After every Teams, Zoom, Meet or FaceTime call, IBM Warble writes the summary, the decisions and who owes what, and files it with the people involved.",
+                        action: ("Transcripts", .transcripts)
+                    )
+                    card(
+                        icon: "person.2",
+                        title: "Walk in prepared",
+                        text: "Everyone you talk to gets a page that gathers your calls with them, so you can catch up on what was said before the next meeting starts.",
+                        action: ("People", .people)
+                    )
                     if appState.menuBarClick == .transcribe {
                         card(
                             icon: "cursorarrow.click.2",
@@ -43,21 +55,15 @@ struct HomeView: View {
                         icon: "character.book.closed",
                         title: "Your words",
                         text: lexicon.entries.isEmpty
-                            ? "Teach Warble names and jargon it should spell your way."
-                            : "Warble knows \(lexicon.entries.count) of your words and learns more from your corrections.",
+                            ? "Teach IBM Warble the names and jargon it should spell your way."
+                            : "IBM Warble knows \(lexicon.entries.count) of your words and learns more from your corrections.",
                         action: ("Word List", .lexicon)
-                    )
-                    card(
-                        icon: "phone.bubble",
-                        title: "Your calls",
-                        text: "Warble transcribes Teams, Zoom, Meet and FaceTime calls, names who spoke and files them. Find them all in Transcripts.",
-                        action: ("Transcripts", .transcripts)
                     )
                 }
                 if !dictation.lastResult.isEmpty {
                     lastDictation
                 }
-                Text("IBM internal use only. Everything Warble hears stays on this Mac.")
+                Text("IBM internal use only. Everything IBM Warble hears stays on this Mac.")
                     .font(.plexFootnote)
                     .foregroundStyle(WarbleColor.idle)
             }
@@ -74,10 +80,10 @@ struct HomeView: View {
             WaveformRibbon(level: dictation.level, isActive: true, strands: 18)
                 .frame(height: 120)
                 .frame(maxWidth: .infinity)
-            Text("Talk instead of type.")
+            Text("Your job, remembered.")
                 .font(.plex(28).weight(.light))
-                .foregroundStyle(.white)
-            Text("Warble turns your voice into clean, finished text in any app, and soon it will transcribe and file your calls too.")
+                .foregroundStyle(WarbleColor.text)
+            Text("IBM Warble learns your job from your calls and notes, then quietly does the follow-through: it files what was said, pulls out the decisions and your actions, and gets you ready for the next meeting. Nothing to set up each time, nothing to remember. When you'd rather talk than type, it does that too.")
                 .font(.plexBody)
                 .foregroundStyle(WarbleColor.idle)
                 .fixedSize(horizontal: false, vertical: true)
@@ -100,7 +106,7 @@ struct HomeView: View {
                 .foregroundStyle(.orange)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Set up permissions").font(.plexHeadline)
-                Text("Warble needs a few Mac permissions before it can hear you and type for you.")
+                Text("IBM Warble needs a few Mac permissions before it can hear you and type for you.")
                     .font(.plexCallout)
                     .foregroundStyle(WarbleColor.idle)
             }

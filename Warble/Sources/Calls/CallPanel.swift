@@ -43,6 +43,7 @@ final class CallPanel {
         host.sizingOptions = []
         host.autoresizingMask = [.width, .height]
         host.frame = NSRect(origin: .zero, size: size)
+        panel.appearance = NSAppearance(named: .darkAqua)  // floating panels always stay dark
         panel.contentView = host
         relay.onChange = { [weak self] newSize in self?.resize(to: newSize) }
         moveObserver = NotificationCenter.default.addObserver(

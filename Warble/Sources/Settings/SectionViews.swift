@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct GeneralView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var permissions: PermissionsManager
+    @AppStorage(AppearanceChoice.defaultsKey) private var appearance: AppearanceChoice = .system
     var onShowPermissions: () -> Void
 
     var body: some View {
@@ -33,6 +34,15 @@ struct GeneralView: View {
             }
             Section {
                 Toggle("Ask \"Transcribe this call?\" when a call starts", isOn: $appState.promptForCalls)
+            }
+            Section {
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(AppearanceChoice.allCases) { choice in
+                        Text(choice.displayName).tag(choice)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) { _, choice in choice.apply() }
             }
             if !permissions.allRequiredGranted {
                 Section {
